@@ -1,0 +1,13 @@
+[agent]
+backend = "claude"   # "claude" or "codex"
+
+[review]
+quorum = 3           # parallel review passes (1 = single-pass, no consolidation)
+base_branch = "main" # branch to diff against
+
+[claude]
+# model = "sonnet"   # optional model override
+max_turns = 5
+
+[codex]
+# model = "gpt-5.4"  # optional model override

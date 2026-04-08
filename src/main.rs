@@ -1,0 +1,114 @@
+//! Agent-agnostic code review CLI with quorum consensus.
+
+mod colors;
+mod config;
+mod consolidate;
+mod context;
+mod output;
+mod prompt;
+mod quorum;
+mod stream;
+
+use anyhow::Result;
+use clap::Parser;
+
+use crate::config::Backend;
+
+// --- CLI definition ---
+
+#[derive(Parser)]
+#[command(name = "caboose", about = "Agent-agnostic code review with quorum consensus")]
+struct Cli {
+    /// Base branch to diff against.
+    #[arg(long)]
+    base: Option<String>,
+
+    /// Number of parallel review passes.
+    #[arg(long)]
+    quorum: Option<usize>,
+
+    /// Agent backend: "claude" or "codex".
+    #[arg(long, value_enum)]
+    backend: Option<Backend>,
+
+    /// Model override for the agent.
+    #[arg(long)]
+    model: Option<String>,
+}
+
+// --- Entry point ---
+
+#[tokio::main]
+async fn main() -> Result<()> {
+    let cli = Cli::parse();
+    let cfg = config::Config::load()?;
+
+    let backend = cli.backend.unwrap_or(cfg.agent.backend);
+    let quorum_size = cli.quorum.unwrap_or(cfg.review.quorum);
+    let base_branch = cli.base.unwrap_or(cfg.review.base_branch);
+    let model = cli.model.or(match backend {
+        Backend::Claude => cfg.claude_model,
+        Backend::Codex => cfg.codex.and_then(|c| c.model),
+    });
+    // --- Gather git context ---
+
+    eprintln!();
+    eprintln!("  {} {}", colors::dim("base"), colors::info(&format!("{base_branch}..HEAD")));
+    let ctx = context::gather(&base_branch)?;
+    if ctx.diff.is_empty() {
+        eprintln!("  {}", colors::dim("No changes found."));
+        return Ok(());
+    }
+    eprintln!(
+        "  {} {} file{} on {}",
+        colors::dim("diff"),
+        ctx.files_changed,
+        if ctx.files_changed == 1 { "" } else { "s" },
+        colors::bold(&ctx.branch_name),
+    );
+
+    // Scale max_turns to diff size: base + ~1 turn per file (for Read calls)
+    let base_turns = match backend {
+        Backend::Claude => cfg.claude_max_turns,
+        Backend::Codex => 10,
+    };
+    let max_turns = base_turns + ctx.files_changed;
+
+    let agent = quorum::AgentConfig { backend, model, max_turns };
+
+    // --- Run quorum review ---
+
+    let review_prompt = prompt::build_review(&ctx);
+    let model_label = agent.model.as_deref().unwrap_or("default");
+    eprintln!(
+        "  {} {} pass{} · {} · {}",
+        colors::dim("agent"),
+        quorum_size,
+        if quorum_size == 1 { "" } else { "es" },
+        colors::info(&backend.to_string()),
+        colors::dim(model_label),
+    );
+    eprintln!();
+    let raw_reviews = quorum::run(quorum_size, &review_prompt, &agent).await?;
+
+    // --- Consolidate ---
+
+    let raw_texts: Vec<String> = raw_reviews.iter().map(|r| r.text.clone()).collect();
+
+    if quorum_size > 1 {
+        eprintln!();
+        eprintln!("  {} cross-validating...", colors::dim("quorum"));
+    }
+    let findings = if quorum_size == 1 {
+        consolidate::parse_findings(&raw_texts[0])?
+    } else {
+        let prompt = prompt::build_consolidation(&raw_texts);
+        let consolidated = quorum::run_single(&prompt, &agent).await?;
+        consolidate::parse_findings(&consolidated)?
+    };
+
+    // --- Output ---
+
+    output::print_review(&findings, &ctx);
+    Ok(())
+}

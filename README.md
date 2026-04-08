@@ -1,0 +1,66 @@
+# caboose
+
+Agent-agnostic code review CLI with quorum consensus.
+
+Reviews your branch's changes by running multiple independent review passes in
+parallel, then cross-validating findings to filter false positives. Works with
+any coding agent that has a CLI.
+
+## Install
+
+```bash
+cargo install --path .
+```
+
+## Usage
+
+```bash
+# Review current branch vs main (3 passes, Sonnet)
+caboose
+
+# Single pass, faster
+caboose --quorum 1
+
+# Use Codex instead of Claude
+caboose --backend codex
+
+# Override model and base branch
+caboose --model opus --base develop
+```
+
+## How it works
+
+1. `git merge-base` + `git diff` to get your branch's changes
+2. Spawns N parallel agent subprocesses, each reviewing independently
+3. If N > 1, runs a consolidation pass to cross-validate and deduplicate
+4. Prints findings to terminal grouped by severity
+
+Each reviewer has full repo access — they read files, follow imports, and check
+types, not just the raw diff.
+
+## Configuration
+
+Optional config at `~/.config/caboose/config.toml`:
+
+```toml
+[agent]
+backend = "claude"   # "claude" or "codex"
+
+[review]
+quorum = 3           # parallel review passes
+base_branch = "main"
+
+[claude]
+# model = "sonnet"
+max_turns = 10
+
+[codex]
+# model = "gpt-5.4"
+```
+
+## Backends
+
+| Backend | CLI invocation | Streaming |
+|---------|---------------|-----------|
+| Claude  | `claude -p --input-format stream-json --output-format stream-json` | Real-time thinking + tool use |
+| Codex   | `codex exec --full-auto` | stderr passthrough |
