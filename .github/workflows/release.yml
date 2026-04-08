@@ -1,0 +1,43 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Cargo build artifacts
+        uses: Swatinem/rust-cache@v2
+
+      - name: Build release binary
+        run: cargo build --locked --release
+
+      - name: Package release artifact
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          mkdir -p dist
+          artifact="caboose-${TAG}-linux-x86_64"
+          cp target/release/caboose "dist/${artifact}"
+          tar -C dist -czf "dist/${artifact}.tar.gz" "${artifact}"
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            dist/caboose-${{ github.ref_name }}-linux-x86_64
+            dist/caboose-${{ github.ref_name }}-linux-x86_64.tar.gz
+          generate_release_notes: true
