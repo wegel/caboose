@@ -7,7 +7,8 @@ base_branch = "main" # branch to diff against
 
 [claude]
 # model = "sonnet"   # optional model override
-max_turns = 5
+max_turns = 5        # caboose base turn budget before diff-size adjustment
 
 [codex]
 # model = "gpt-5.4"  # optional model override
+# Codex CLI does not currently expose a supported max_turns setting.

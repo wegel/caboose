@@ -34,6 +34,10 @@ struct Cli {
     /// Model override for the agent.
     #[arg(long)]
     model: Option<String>,
+
+    /// Maximum agent turns for this run.
+    #[arg(long)]
+    max_turns: Option<usize>,
 }
 
 // --- Entry point ---
@@ -67,12 +71,25 @@ async fn main() -> Result<()> {
         colors::bold(&ctx.branch_name),
     );
 
-    // Scale max_turns to diff size: base + ~1 turn per file (for Read calls)
-    let base_turns = match backend {
-        Backend::Claude => cfg.claude_max_turns,
-        Backend::Codex => 10,
+    // Scale max_turns to diff size: base + ~1 turn per file (for Read calls).
+    let max_turns = if let Some(max_turns) = cli.max_turns {
+        if backend == Backend::Codex {
+            eprintln!(
+                "  {} codex CLI does not support max-turns; ignoring {}",
+                colors::warn("!"),
+                colors::dim(&format!("--max-turns {max_turns}")),
+            );
+            10
+        } else {
+            max_turns
+        }
+    } else {
+        let base_turns = match backend {
+            Backend::Claude => cfg.claude_max_turns,
+            Backend::Codex => 10,
+        };
+        base_turns + ctx.files_changed
     };
-    let max_turns = base_turns + ctx.files_changed;
 
     let agent = quorum::AgentConfig { backend, model, max_turns };
 

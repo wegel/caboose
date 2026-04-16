@@ -24,6 +24,9 @@ caboose --quorum 1
 # Use Codex instead of Claude
 caboose --backend codex
 
+# Override Claude's turn budget for one run
+caboose --max-turns 20
+
 # Override model and base branch
 caboose --model opus --base develop
 ```
@@ -57,6 +60,11 @@ max_turns = 10
 [codex]
 # model = "gpt-5.4"
 ```
+
+`--max-turns` is a CLI override for Claude runs. Without it, caboose uses the
+configured Claude `max_turns` value and adds a small diff-size adjustment.
+Codex CLI currently does not expose a supported turn-limit option, so caboose
+ignores `--max-turns` when `--backend codex` is selected.
 
 ## Backends
 
