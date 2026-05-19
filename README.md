@@ -15,7 +15,7 @@ cargo install --path .
 ## Usage
 
 ```bash
-# Review current branch vs main (3 passes, Sonnet)
+# Review current branch vs origin/main (3 passes, Sonnet)
 caboose
 
 # Single pass, faster
@@ -36,7 +36,7 @@ caboose --model opus --base develop
 
 ## How it works
 
-1. `git merge-base` + `git diff` to get your branch's changes
+1. `git merge-base --fork-point` + `git diff` to get your branch's changes
 2. Spawns N parallel agent subprocesses, each reviewing independently
 3. If N > 1, runs a consolidation pass to cross-validate and deduplicate
 4. Prints findings to terminal grouped by severity
@@ -54,7 +54,7 @@ backend = "claude"   # "claude" or "codex"
 
 [review]
 quorum = 3           # parallel review passes
-base_branch = "main"
+base_branch = "origin/main"
 
 [claude]
 # model = "sonnet"

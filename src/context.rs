@@ -16,12 +16,11 @@ pub struct GitContext {
 
 // --- Public API ---
 
-/// Gather the diff between HEAD and the merge-base with `base_branch`.
+/// Gather the diff between HEAD and the fork point with `base_branch`.
 pub fn gather(base_branch: &str) -> Result<GitContext> {
     let branch_name = run_git(&["rev-parse", "--abbrev-ref", "HEAD"])?;
 
-    let merge_base = run_git(&["merge-base", "HEAD", base_branch])
-        .with_context(|| format!("no merge-base between HEAD and {base_branch}"))?;
+    let merge_base = branch_point(base_branch)?;
 
     let diff = run_git(&["diff", &format!("{merge_base}..HEAD")])?;
     let stat = run_git(&["diff", "--stat", &format!("{merge_base}..HEAD")])?;
@@ -39,6 +38,13 @@ pub fn gather(base_branch: &str) -> Result<GitContext> {
 }
 
 // --- Private helpers ---
+
+fn branch_point(base_branch: &str) -> Result<String> {
+    run_git(&["merge-base", "--fork-point", base_branch, "HEAD"]).or_else(|_| {
+        run_git(&["merge-base", "HEAD", base_branch])
+            .with_context(|| format!("no merge-base between HEAD and {base_branch}"))
+    })
+}
 
 fn run_git(args: &[&str]) -> Result<String> {
     let output = Command::new("git")

@@ -110,7 +110,7 @@ fn default_quorum() -> usize {
     3
 }
 fn default_base_branch() -> String {
-    "main".to_string()
+    "origin/main".to_string()
 }
 fn default_claude_model() -> Option<String> {
     Some("sonnet".to_string())
