@@ -1,6 +1,6 @@
 //! Git context gathering: merge-base detection and diff extraction.
 
-use anyhow::{bail, Context, Result};
+use anyhow::{Context, Result, bail};
 use std::process::Command;
 
 // --- Public types ---
@@ -29,7 +29,13 @@ pub fn gather(base_branch: &str) -> Result<GitContext> {
     let name_only = run_git(&["diff", "--name-only", &format!("{merge_base}..HEAD")])?;
     let files_changed = name_only.lines().filter(|l| !l.is_empty()).count();
 
-    Ok(GitContext { branch_name, base_branch: base_branch.to_string(), diff, files_changed, stat })
+    Ok(GitContext {
+        branch_name,
+        base_branch: base_branch.to_string(),
+        diff,
+        files_changed,
+        stat,
+    })
 }
 
 // --- Private helpers ---

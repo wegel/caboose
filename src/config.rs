@@ -83,13 +83,18 @@ impl Config {
         let mut cfg: Self = if path.exists() {
             let content = std::fs::read_to_string(&path)
                 .with_context(|| format!("reading {}", path.display()))?;
-            toml::from_str(&content)
-                .with_context(|| format!("parsing {}", path.display()))?
+            toml::from_str(&content).with_context(|| format!("parsing {}", path.display()))?
         } else {
             toml::from_str("").expect("empty config should parse")
         };
-        cfg.claude_max_turns = cfg.claude.as_ref().map(|c| c.max_turns).unwrap_or(default_max_turns());
-        cfg.claude_model = cfg.claude.as_ref()
+        cfg.claude_max_turns = cfg
+            .claude
+            .as_ref()
+            .map(|c| c.max_turns)
+            .unwrap_or(default_max_turns());
+        cfg.claude_model = cfg
+            .claude
+            .as_ref()
             .and_then(|c| c.model.clone())
             .or_else(default_claude_model);
         Ok(cfg)
@@ -116,7 +121,9 @@ fn default_max_turns() -> usize {
 
 impl Default for AgentSection {
     fn default() -> Self {
-        Self { backend: default_backend() }
+        Self {
+            backend: default_backend(),
+        }
     }
 }
 

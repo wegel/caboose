@@ -27,6 +27,9 @@ caboose --backend codex
 # Override Claude's turn budget for one run
 caboose --max-turns 20
 
+# Show backend model info
+caboose --list-models
+
 # Override model and base branch
 caboose --model opus --base develop
 ```
@@ -65,6 +68,10 @@ max_turns = 10
 configured Claude `max_turns` value and adds a small diff-size adjustment.
 Codex CLI currently does not expose a supported turn-limit option, so caboose
 ignores `--max-turns` when `--backend codex` is selected.
+
+`--list-models` prints the caboose default model plus the installed backend
+CLI's model help text. Claude currently exposes aliases and an example full
+model name in `--help`; Codex does not expose an authoritative model list.
 
 ## Backends
 

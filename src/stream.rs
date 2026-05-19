@@ -25,7 +25,13 @@ impl ProgressState {
         let tag = prefix
             .map(|p| format!("{} ", colors::rgb(pass_color, &format!("[{p}]"))))
             .unwrap_or_default();
-        Self { tag, pass_color, quorum, in_thinking: false, current_tool: None }
+        Self {
+            tag,
+            pass_color,
+            quorum,
+            in_thinking: false,
+            current_tool: None,
+        }
     }
 
     /// Process a top-level stream-json event.
@@ -96,7 +102,8 @@ pub fn extract_error(event: &Value) -> Option<String> {
     let event_type = event.get("type").and_then(Value::as_str)?;
 
     if event_type == "error" {
-        let msg = event.get("error")
+        let msg = event
+            .get("error")
             .and_then(|e| e.get("message"))
             .and_then(Value::as_str)
             .unwrap_or("unknown error");
@@ -105,7 +112,10 @@ pub fn extract_error(event: &Value) -> Option<String> {
 
     if event_type == "result" {
         let is_error = event.get("is_error").and_then(Value::as_bool) == Some(true);
-        let terminal = event.get("terminal_reason").and_then(Value::as_str).unwrap_or("");
+        let terminal = event
+            .get("terminal_reason")
+            .and_then(Value::as_str)
+            .unwrap_or("");
         if is_error || (terminal != "completed" && terminal != "end_turn" && !terminal.is_empty()) {
             let result_text = event.get("result").and_then(Value::as_str).unwrap_or("");
             let reason = if !terminal.is_empty() && terminal != "completed" {
@@ -212,7 +222,12 @@ impl ProgressState {
         if let Some(c) = cost {
             parts.push(format!("${c:.3}"));
         }
-        eprintln!("  {} {}{}", colors::ok("✓"), self.tag, colors::dim(&parts.join(" · ")));
+        eprintln!(
+            "  {} {}{}",
+            colors::ok("✓"),
+            self.tag,
+            colors::dim(&parts.join(" · "))
+        );
     }
 }
 
@@ -224,11 +239,17 @@ fn describe_tool(name: &str, json: &str) -> String {
 
     match name {
         "Read" => {
-            let path = input.get("file_path").and_then(Value::as_str).unwrap_or("?");
+            let path = input
+                .get("file_path")
+                .and_then(Value::as_str)
+                .unwrap_or("?");
             format!("Read {}", shorten_path(path))
         }
         "Edit" | "Write" => {
-            let path = input.get("file_path").and_then(Value::as_str).unwrap_or("?");
+            let path = input
+                .get("file_path")
+                .and_then(Value::as_str)
+                .unwrap_or("?");
             format!("{name} {}", shorten_path(path))
         }
         "Grep" => {
@@ -243,17 +264,27 @@ fn describe_tool(name: &str, json: &str) -> String {
             format!("Glob {pattern}")
         }
         "Bash" => {
-            let cmd = input.get("command").and_then(Value::as_str)
+            let cmd = input
+                .get("command")
+                .and_then(Value::as_str)
                 .or_else(|| input.get("description").and_then(Value::as_str))
                 .unwrap_or("?");
             let truncated = if cmd.len() > 60 { &cmd[..57] } else { cmd };
-            format!("Bash {truncated}{}", if cmd.len() > 60 { "..." } else { "" })
+            format!(
+                "Bash {truncated}{}",
+                if cmd.len() > 60 { "..." } else { "" }
+            )
         }
         "Agent" | "Task" => {
-            let desc = input.get("description").and_then(Value::as_str)
-                .or_else(|| input.get("prompt").and_then(Value::as_str).map(|p| {
-                    if p.len() > 50 { &p[..47] } else { p }
-                }))
+            let desc = input
+                .get("description")
+                .and_then(Value::as_str)
+                .or_else(|| {
+                    input
+                        .get("prompt")
+                        .and_then(Value::as_str)
+                        .map(|p| if p.len() > 50 { &p[..47] } else { p })
+                })
                 .unwrap_or("sub-agent");
             format!("Agent: {desc}")
         }

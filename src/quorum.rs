@@ -3,7 +3,7 @@
 use std::process::Stdio;
 use std::time::Instant;
 
-use anyhow::{bail, Context, Result};
+use anyhow::{Context, Result, bail};
 use serde_json::Value;
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::process::Command;
@@ -39,7 +39,11 @@ pub async fn run(n: usize, prompt: &str, cfg: &AgentConfig) -> Result<Vec<PassRe
         let backend = cfg.backend;
         let model = cfg.model.clone();
         let max_turns = cfg.max_turns;
-        let prefix = if n > 1 { Some(format!("{}", i + 1)) } else { None };
+        let prefix = if n > 1 {
+            Some(format!("{}", i + 1))
+        } else {
+            None
+        };
         handles.push(tokio::spawn(async move {
             let result = invoke(backend, &prompt, model.as_deref(), max_turns, prefix).await;
             (i, result)
@@ -47,7 +51,11 @@ pub async fn run(n: usize, prompt: &str, cfg: &AgentConfig) -> Result<Vec<PassRe
     }
 
     if n == 1 {
-        let (_, result) = handles.into_iter().next().unwrap().await
+        let (_, result) = handles
+            .into_iter()
+            .next()
+            .unwrap()
+            .await
             .map_err(|e| anyhow::anyhow!("pass panicked: {e}"))?;
         return Ok(vec![result?]);
     }
@@ -57,7 +65,14 @@ pub async fn run(n: usize, prompt: &str, cfg: &AgentConfig) -> Result<Vec<PassRe
 
 /// Run a single agent call (used for consolidation).
 pub async fn run_single(prompt: &str, cfg: &AgentConfig) -> Result<String> {
-    let result = invoke(cfg.backend, prompt, cfg.model.as_deref(), cfg.max_turns, None).await?;
+    let result = invoke(
+        cfg.backend,
+        prompt,
+        cfg.model.as_deref(),
+        cfg.max_turns,
+        None,
+    )
+    .await?;
     Ok(result.text)
 }
 
@@ -81,7 +96,12 @@ async fn collect_quorum_results(
                 results[i] = Some(pass);
             }
             Ok(Ok((i, Err(e)))) => {
-                eprintln!("  {} pass {} — {}", colors::err("✗"), i + 1, colors::dim(&format!("{e:#}")));
+                eprintln!(
+                    "  {} pass {} — {}",
+                    colors::err("✗"),
+                    i + 1,
+                    colors::dim(&format!("{e:#}"))
+                );
                 errors.push(format!("pass {}: {e:#}", i + 1));
             }
             Ok(Err(e)) | Err(e) => {
@@ -123,12 +143,16 @@ async fn invoke_claude(
     let mut cmd = Command::new("claude");
     cmd.args([
         "-p",
-        "--input-format", "stream-json",
-        "--output-format", "stream-json",
+        "--input-format",
+        "stream-json",
+        "--output-format",
+        "stream-json",
         "--verbose",
         "--include-partial-messages",
-        "--permission-mode", "bypassPermissions",
-        "--max-turns", &max_turns.to_string(),
+        "--permission-mode",
+        "bypassPermissions",
+        "--max-turns",
+        &max_turns.to_string(),
     ]);
     if let Some(m) = model {
         cmd.args(["--model", m]);
@@ -147,15 +171,32 @@ async fn invoke_claude(
     let elapsed_secs = start.elapsed().as_secs();
     let status = child.wait().await?;
     if !status.success() {
-        bail!("{}", if !last_error.is_empty() { last_error } else { "unknown error".to_string() });
+        bail!(
+            "{}",
+            if !last_error.is_empty() {
+                last_error
+            } else {
+                "unknown error".to_string()
+            }
+        );
     }
 
     if !quorum_mode {
-        let tmp = PassResult { text: String::new(), turns, cost, elapsed_secs };
+        let tmp = PassResult {
+            text: String::new(),
+            turns,
+            cost,
+            elapsed_secs,
+        };
         eprintln!("  {} {}", colors::ok("✓"), format_pass_stats(&tmp));
     }
 
-    Ok(PassResult { text: result_text, turns, cost, elapsed_secs })
+    Ok(PassResult {
+        text: result_text,
+        turns,
+        cost,
+        elapsed_secs,
+    })
 }
 
 async fn invoke_codex(prompt: &str, model: Option<&str>) -> Result<PassResult> {

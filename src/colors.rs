@@ -7,28 +7,28 @@
 
 // --- Catppuccin Mocha palette (RGB) ---
 
-const RED: (u8, u8, u8) = (243, 139, 168);       // #f38ba8
-const MAROON: (u8, u8, u8) = (235, 160, 172);     // #eba0ac
-const PEACH: (u8, u8, u8) = (250, 179, 135);       // #fab387
-const YELLOW: (u8, u8, u8) = (249, 226, 175);      // #f9e2af
-const GREEN: (u8, u8, u8) = (166, 227, 161);       // #a6e3a1
-const TEAL: (u8, u8, u8) = (148, 226, 213);        // #94e2d5
-const SKY: (u8, u8, u8) = (137, 220, 235);         // #89dceb
-const SAPPHIRE: (u8, u8, u8) = (116, 199, 236);    // #74c7ec
-const BLUE: (u8, u8, u8) = (137, 180, 250);        // #89b4fa
-const LAVENDER: (u8, u8, u8) = (180, 190, 254);    // #b4befe
-const MAUVE: (u8, u8, u8) = (203, 166, 247);       // #cba6f7
-const PINK: (u8, u8, u8) = (245, 194, 231);        // #f5c2e7
-const TEXT: (u8, u8, u8) = (205, 214, 244);         // #cdd6f4
-const SUBTEXT1: (u8, u8, u8) = (186, 194, 222);    // #bac2de
-const SUBTEXT0: (u8, u8, u8) = (166, 173, 200);    // #a6adc8
-const OVERLAY2: (u8, u8, u8) = (147, 153, 178);    // #9399b2
-const OVERLAY1: (u8, u8, u8) = (127, 132, 156);    // #7f849c
-const OVERLAY0: (u8, u8, u8) = (108, 112, 134);    // #6c7086
-const SURFACE2: (u8, u8, u8) = (88, 91, 112);      // #585b70
-const SURFACE1: (u8, u8, u8) = (69, 71, 90);       // #45475a
-const SURFACE0: (u8, u8, u8) = (49, 50, 68);       // #313244
-const BASE: (u8, u8, u8) = (30, 30, 46);           // #1e1e2e
+const RED: (u8, u8, u8) = (243, 139, 168); // #f38ba8
+const MAROON: (u8, u8, u8) = (235, 160, 172); // #eba0ac
+const PEACH: (u8, u8, u8) = (250, 179, 135); // #fab387
+const YELLOW: (u8, u8, u8) = (249, 226, 175); // #f9e2af
+const GREEN: (u8, u8, u8) = (166, 227, 161); // #a6e3a1
+const TEAL: (u8, u8, u8) = (148, 226, 213); // #94e2d5
+const SKY: (u8, u8, u8) = (137, 220, 235); // #89dceb
+const SAPPHIRE: (u8, u8, u8) = (116, 199, 236); // #74c7ec
+const BLUE: (u8, u8, u8) = (137, 180, 250); // #89b4fa
+const LAVENDER: (u8, u8, u8) = (180, 190, 254); // #b4befe
+const MAUVE: (u8, u8, u8) = (203, 166, 247); // #cba6f7
+const PINK: (u8, u8, u8) = (245, 194, 231); // #f5c2e7
+const TEXT: (u8, u8, u8) = (205, 214, 244); // #cdd6f4
+const SUBTEXT1: (u8, u8, u8) = (186, 194, 222); // #bac2de
+const SUBTEXT0: (u8, u8, u8) = (166, 173, 200); // #a6adc8
+const OVERLAY2: (u8, u8, u8) = (147, 153, 178); // #9399b2
+const OVERLAY1: (u8, u8, u8) = (127, 132, 156); // #7f849c
+const OVERLAY0: (u8, u8, u8) = (108, 112, 134); // #6c7086
+const SURFACE2: (u8, u8, u8) = (88, 91, 112); // #585b70
+const SURFACE1: (u8, u8, u8) = (69, 71, 90); // #45475a
+const SURFACE0: (u8, u8, u8) = (49, 50, 68); // #313244
+const BASE: (u8, u8, u8) = (30, 30, 46); // #1e1e2e
 
 // --- ANSI formatting ---
 

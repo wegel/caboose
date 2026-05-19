@@ -40,11 +40,20 @@ fn print_header(findings: &[Finding], ctx: &GitContext) {
     let label = if count == 0 {
         colors::ok("clean")
     } else {
-        colors::warn(&format!("{count} finding{}", if count == 1 { "" } else { "s" }))
+        colors::warn(&format!(
+            "{count} finding{}",
+            if count == 1 { "" } else { "s" }
+        ))
     };
 
     println!();
-    println!("  {}  {} → {}  ·  {}", colors::bold("Review"), base, branch, label);
+    println!(
+        "  {}  {} → {}  ·  {}",
+        colors::bold("Review"),
+        base,
+        branch,
+        label
+    );
     println!("  {}", colors::dim(&"─".repeat(56)));
 }
 
@@ -75,7 +84,11 @@ fn print_severity_group(findings: &[Finding], severity: &str) -> usize {
 fn print_unrecognized(findings: &[Finding]) -> usize {
     let other: Vec<_> = findings
         .iter()
-        .filter(|f| !SEVERITY_ORDER.iter().any(|s| f.severity.eq_ignore_ascii_case(s)))
+        .filter(|f| {
+            !SEVERITY_ORDER
+                .iter()
+                .any(|s| f.severity.eq_ignore_ascii_case(s))
+        })
         .collect();
     if other.is_empty() {
         return 0;
@@ -88,7 +101,11 @@ fn print_unrecognized(findings: &[Finding]) -> usize {
     for f in &other {
         let location = format_location(f);
         println!("    {}  {}", colors::path(&location), colors::dim("─"));
-        println!("    {} {}", colors::dim(&format!("[{}]", f.severity)), f.message);
+        println!(
+            "    {} {}",
+            colors::dim(&format!("[{}]", f.severity)),
+            f.message
+        );
         println!();
     }
 
@@ -98,7 +115,10 @@ fn print_unrecognized(findings: &[Finding]) -> usize {
 fn print_summary(findings: &[Finding], total: usize) {
     println!("  {}", colors::dim(&"─".repeat(56)));
 
-    let mut parts: Vec<String> = vec![format!("{total} finding{}", if total == 1 { "" } else { "s" })];
+    let mut parts: Vec<String> = vec![format!(
+        "{total} finding{}",
+        if total == 1 { "" } else { "s" }
+    )];
     for severity in SEVERITY_ORDER {
         let count = findings
             .iter()

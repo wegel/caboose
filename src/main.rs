@@ -4,6 +4,7 @@ mod colors;
 mod config;
 mod consolidate;
 mod context;
+mod models;
 mod output;
 mod prompt;
 mod quorum;
@@ -17,7 +18,10 @@ use crate::config::Backend;
 // --- CLI definition ---
 
 #[derive(Parser)]
-#[command(name = "caboose", about = "Agent-agnostic code review with quorum consensus")]
+#[command(
+    name = "caboose",
+    about = "Agent-agnostic code review with quorum consensus"
+)]
 struct Cli {
     /// Base branch to diff against.
     #[arg(long)]
@@ -38,6 +42,10 @@ struct Cli {
     /// Maximum agent turns for this run.
     #[arg(long)]
     max_turns: Option<usize>,
+
+    /// Show model information for the selected backend and exit.
+    #[arg(long)]
+    list_models: bool,
 }
 
 // --- Entry point ---
@@ -46,6 +54,11 @@ struct Cli {
 async fn main() -> Result<()> {
     let cli = Cli::parse();
     let cfg = config::Config::load()?;
+
+    if cli.list_models {
+        models::print_available(cli.backend, &cfg).await?;
+        return Ok(());
+    }
 
     let backend = cli.backend.unwrap_or(cfg.agent.backend);
     let quorum_size = cli.quorum.unwrap_or(cfg.review.quorum);
@@ -57,7 +70,11 @@ async fn main() -> Result<()> {
     // --- Gather git context ---
 
     eprintln!();
-    eprintln!("  {} {}", colors::dim("base"), colors::info(&format!("{base_branch}..HEAD")));
+    eprintln!(
+        "  {} {}",
+        colors::dim("base"),
+        colors::info(&format!("{base_branch}..HEAD"))
+    );
     let ctx = context::gather(&base_branch)?;
     if ctx.diff.is_empty() {
         eprintln!("  {}", colors::dim("No changes found."));
@@ -91,7 +108,11 @@ async fn main() -> Result<()> {
         base_turns + ctx.files_changed
     };
 
-    let agent = quorum::AgentConfig { backend, model, max_turns };
+    let agent = quorum::AgentConfig {
+        backend,
+        model,
+        max_turns,
+    };
 
     // --- Run quorum review ---
 
