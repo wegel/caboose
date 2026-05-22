@@ -47,6 +47,10 @@ struct Cli {
     /// Show model information for the selected backend and exit.
     #[arg(long)]
     list_models: bool,
+
+    /// Skip the pre-review brief generation pass.
+    #[arg(long)]
+    no_brief: bool,
 }
 
 // --- Entry point ---
@@ -117,9 +121,19 @@ async fn main() -> Result<()> {
         max_turns,
     };
 
+    // --- Build review brief ---
+
+    let review_brief = if cfg.review.brief && !cli.no_brief {
+        eprintln!("  {} generating review brief...", colors::dim("brief"));
+        let brief_prompt = prompt::build_brief(&ctx, &external_context);
+        quorum::run_single(&brief_prompt, &agent).await?
+    } else {
+        "No generated review brief was provided.".to_string()
+    };
+
     // --- Run quorum review ---
 
-    let review_prompt = prompt::build_review(&ctx, &external_context);
+    let review_prompt = prompt::build_review(&ctx, &external_context, &review_brief);
     let model_label = agent.model.as_deref().unwrap_or("default");
     eprintln!(
         "  {} {} pass{} · {} · {}",
@@ -143,7 +157,8 @@ async fn main() -> Result<()> {
     let findings = if quorum_size == 1 {
         consolidate::parse_findings(&raw_texts[0])?
     } else {
-        let prompt = prompt::build_consolidation(&raw_texts, &external_context);
+        let prompt =
+            prompt::build_consolidation(&ctx, &raw_texts, &external_context, &review_brief);
         let consolidated = quorum::run_single(&prompt, &agent).await?;
         consolidate::parse_findings(&consolidated)?
     };

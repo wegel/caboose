@@ -59,6 +59,8 @@ pub struct ReviewSection {
     pub quorum: usize,
     #[serde(default = "default_base_branch")]
     pub base_branch: String,
+    #[serde(default = "default_review_brief")]
+    pub brief: bool,
 }
 
 /// External context providers.
@@ -140,6 +142,9 @@ fn default_quorum() -> usize {
 fn default_base_branch() -> String {
     "origin/main".to_string()
 }
+fn default_review_brief() -> bool {
+    true
+}
 fn default_github_command() -> String {
     "gh pr view --json number,title,body,state,author,url,comments,reviews".to_string()
 }
@@ -163,6 +168,7 @@ impl Default for ReviewSection {
         Self {
             quorum: default_quorum(),
             base_branch: default_base_branch(),
+            brief: default_review_brief(),
         }
     }
 }

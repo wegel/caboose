@@ -27,6 +27,9 @@ caboose --backend codex
 # Override Claude's turn budget for one run
 caboose --max-turns 20
 
+# Skip the generated review brief
+caboose --no-brief
+
 # Show backend model info
 caboose --list-models
 
@@ -55,6 +58,7 @@ backend = "claude"   # "claude" or "codex"
 [review]
 quorum = 3           # parallel review passes
 base_branch = "origin/main"
+brief = true
 
 [context.github]
 enabled = false
@@ -87,6 +91,12 @@ comments, and reviews into every reviewer prompt. When Jira context is enabled,
 caboose detects issue keys like `ABC-123` from the branch and GitHub context,
 runs `issue_command` once per key with `{key}` substituted, and injects the
 output into every reviewer and consolidation prompt.
+
+By default, caboose runs one pre-review model pass to turn the diff plus external
+context into a shared review brief. Every reviewer receives that same brief so
+they verify the PR goal, requirements, risk areas, related-file omissions, and
+test coverage consistently. Use `--no-brief` or `brief = false` to skip that
+extra pass.
 
 ## Backends
 

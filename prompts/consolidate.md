@@ -8,6 +8,19 @@ Prefer findings supported by code evidence. If external context conflicts with t
 include a finding only when the mismatch creates a concrete implementation or requirements
 problem.
 
+**Review brief:**
+{{REVIEW_BRIEF}}
+
+Use the brief to judge intended behavior, requirements, scope, and risk areas. Prefer
+findings that map to the brief and are supported by code evidence.
+
+**Reviewed diff:**
+{{STAT}}
+
+```
+{{DIFF}}
+```
+
 {{REVIEWS}}
 
 Your job is to produce one authoritative list of findings by triangulating across reviewers.

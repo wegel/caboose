@@ -13,6 +13,13 @@ where the implementation does not satisfy stated Jira requirements or contradict
 GitHub PR discussion, but do not report issues based only on stale or ambiguous
 external context.
 
+**Review brief:**
+{{REVIEW_BRIEF}}
+
+Treat this brief as your review plan. Verify the goal, requirements, scope boundaries,
+risk areas, and checklist against the actual repository. The brief may be incomplete or
+wrong, so use code evidence as the source of truth.
+
 **Diff:**
 ```
 {{DIFF}}
@@ -26,6 +33,13 @@ chain, check error handling paths. If a change looks straightforward, move on.
 
 Use your judgment: a one-line typo fix doesn't need the same scrutiny as a new error
 handling path or a concurrency change. Scale your investigation to the risk.
+
+**What to verify:**
+- The implementation satisfies the stated goal and requirements.
+- Related dependencies, configuration chains, generated files, and runtime modes are updated.
+- Similar files or established patterns that should change with this diff were not missed.
+- Error handling, fallback paths, startup/init behavior, migrations, and deployment effects are accounted for when relevant.
+- Tests or equivalent validation cover the changed behavior.
 
 **What to flag:**
 Bugs, security holes, logic errors, race conditions, resource leaks, missing error handling,

@@ -4,6 +4,7 @@ backend = "claude"   # "claude" or "codex"
 [review]
 quorum = 3           # parallel review passes (1 = single-pass, no consolidation)
 base_branch = "origin/main" # branch to diff against
+brief = true         # generate a shared review brief before reviewer passes
 
 [context.github]
 enabled = false
