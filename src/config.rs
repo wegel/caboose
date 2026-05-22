@@ -152,7 +152,7 @@ fn default_claude_model() -> Option<String> {
     Some("sonnet".to_string())
 }
 fn default_max_turns() -> usize {
-    10
+    40
 }
 
 impl Default for AgentSection {

@@ -70,7 +70,7 @@ enabled = false
 
 [claude]
 # model = "sonnet"
-max_turns = 10
+max_turns = 40
 
 [codex]
 # model = "gpt-5.4"

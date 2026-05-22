@@ -134,6 +134,11 @@ async fn main() -> Result<()> {
     // --- Run quorum review ---
 
     let review_prompt = prompt::build_review(&ctx, &external_context, &review_brief);
+    eprintln!();
+    eprintln!("--- caboose review prompt ---");
+    eprintln!("{review_prompt}");
+    eprintln!("--- end caboose review prompt ---");
+
     let model_label = agent.model.as_deref().unwrap_or("default");
     eprintln!(
         "  {} {} pass{} · {} · {}",

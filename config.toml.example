@@ -16,7 +16,7 @@ enabled = false
 
 [claude]
 # model = "sonnet"   # optional model override
-max_turns = 5        # caboose base turn budget before diff-size adjustment
+max_turns = 40       # caboose base turn budget before diff-size adjustment
 
 [codex]
 # model = "gpt-5.4"  # optional model override
