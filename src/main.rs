@@ -4,6 +4,7 @@ mod colors;
 mod config;
 mod consolidate;
 mod context;
+mod external;
 mod models;
 mod output;
 mod prompt;
@@ -62,10 +63,10 @@ async fn main() -> Result<()> {
 
     let backend = cli.backend.unwrap_or(cfg.agent.backend);
     let quorum_size = cli.quorum.unwrap_or(cfg.review.quorum);
-    let base_branch = cli.base.unwrap_or(cfg.review.base_branch);
+    let base_branch = cli.base.unwrap_or_else(|| cfg.review.base_branch.clone());
     let model = cli.model.or(match backend {
-        Backend::Claude => cfg.claude_model,
-        Backend::Codex => cfg.codex.and_then(|c| c.model),
+        Backend::Claude => cfg.claude_model.clone(),
+        Backend::Codex => cfg.codex.as_ref().and_then(|c| c.model.clone()),
     });
     // --- Gather git context ---
 
@@ -87,6 +88,8 @@ async fn main() -> Result<()> {
         if ctx.files_changed == 1 { "" } else { "s" },
         colors::bold(&ctx.branch_name),
     );
+
+    let external_context = external::gather(&cfg, &ctx).await;
 
     // Scale max_turns to diff size: base + ~1 turn per file (for Read calls).
     let max_turns = if let Some(max_turns) = cli.max_turns {
@@ -116,7 +119,7 @@ async fn main() -> Result<()> {
 
     // --- Run quorum review ---
 
-    let review_prompt = prompt::build_review(&ctx);
+    let review_prompt = prompt::build_review(&ctx, &external_context);
     let model_label = agent.model.as_deref().unwrap_or("default");
     eprintln!(
         "  {} {} pass{} · {} · {}",
@@ -140,7 +143,7 @@ async fn main() -> Result<()> {
     let findings = if quorum_size == 1 {
         consolidate::parse_findings(&raw_texts[0])?
     } else {
-        let prompt = prompt::build_consolidation(&raw_texts);
+        let prompt = prompt::build_consolidation(&raw_texts, &external_context);
         let consolidated = quorum::run_single(&prompt, &agent).await?;
         consolidate::parse_findings(&consolidated)?
     };

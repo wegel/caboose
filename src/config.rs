@@ -33,6 +33,8 @@ pub struct Config {
     pub agent: AgentSection,
     #[serde(default)]
     pub review: ReviewSection,
+    #[serde(default)]
+    pub context: ContextSection,
     pub claude: Option<ClaudeSection>,
     pub codex: Option<CodexSection>,
 
@@ -57,6 +59,32 @@ pub struct ReviewSection {
     pub quorum: usize,
     #[serde(default = "default_base_branch")]
     pub base_branch: String,
+}
+
+/// External context providers.
+#[derive(Default, Deserialize)]
+pub struct ContextSection {
+    #[serde(default)]
+    pub github: GithubContextSection,
+    #[serde(default)]
+    pub jira: JiraContextSection,
+}
+
+/// GitHub context collected through the GitHub CLI.
+#[derive(Deserialize)]
+pub struct GithubContextSection {
+    #[serde(default)]
+    pub enabled: bool,
+    #[serde(default = "default_github_command")]
+    pub command: String,
+}
+
+/// Jira context collected through a user-configured command.
+#[derive(Deserialize)]
+pub struct JiraContextSection {
+    #[serde(default)]
+    pub enabled: bool,
+    pub issue_command: Option<String>,
 }
 
 /// Claude-specific overrides.
@@ -112,6 +140,9 @@ fn default_quorum() -> usize {
 fn default_base_branch() -> String {
     "origin/main".to_string()
 }
+fn default_github_command() -> String {
+    "gh pr view --json number,title,body,state,author,url,comments,reviews".to_string()
+}
 fn default_claude_model() -> Option<String> {
     Some("sonnet".to_string())
 }
@@ -132,6 +163,24 @@ impl Default for ReviewSection {
         Self {
             quorum: default_quorum(),
             base_branch: default_base_branch(),
+        }
+    }
+}
+
+impl Default for GithubContextSection {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            command: default_github_command(),
+        }
+    }
+}
+
+impl Default for JiraContextSection {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            issue_command: None,
         }
     }
 }

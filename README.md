@@ -56,6 +56,14 @@ backend = "claude"   # "claude" or "codex"
 quorum = 3           # parallel review passes
 base_branch = "origin/main"
 
+[context.github]
+enabled = false
+# command = "gh pr view --json number,title,body,state,author,url,comments,reviews"
+
+[context.jira]
+enabled = false
+# issue_command = "acli jira issue view {key}"
+
 [claude]
 # model = "sonnet"
 max_turns = 10
@@ -72,6 +80,13 @@ ignores `--max-turns` when `--backend codex` is selected.
 `--list-models` prints the caboose default model plus the installed backend
 CLI's model help text. Claude currently exposes aliases and an example full
 model name in `--help`; Codex does not expose an authoritative model list.
+
+External context providers are opt-in. When GitHub context is enabled, caboose
+runs the configured `gh` command once and injects the resulting PR metadata,
+comments, and reviews into every reviewer prompt. When Jira context is enabled,
+caboose detects issue keys like `ABC-123` from the branch and GitHub context,
+runs `issue_command` once per key with `{key}` substituted, and injects the
+output into every reviewer and consolidation prompt.
 
 ## Backends
 

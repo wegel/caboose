@@ -5,6 +5,14 @@ backend = "claude"   # "claude" or "codex"
 quorum = 3           # parallel review passes (1 = single-pass, no consolidation)
 base_branch = "origin/main" # branch to diff against
 
+[context.github]
+enabled = false
+# command = "gh pr view --json number,title,body,state,author,url,comments,reviews"
+
+[context.jira]
+enabled = false
+# issue_command = "acli jira issue view {key}"
+
 [claude]
 # model = "sonnet"   # optional model override
 max_turns = 5        # caboose base turn budget before diff-size adjustment
