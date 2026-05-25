@@ -18,7 +18,6 @@ pub fn build_brief(ctx: &GitContext, external: &ExternalContext) -> String {
         .replace("{{BASE}}", &ctx.base_branch)
         .replace("{{STAT}}", &ctx.stat)
         .replace("{{EXTERNAL_CONTEXT}}", external.as_prompt_text())
-        .replace("{{DIFF}}", &ctx.diff)
 }
 
 /// Render the review prompt with the branch diff injected.
