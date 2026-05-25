@@ -20,16 +20,11 @@ Treat this brief as your review plan. Verify the goal, requirements, scope bound
 risk areas, and checklist against the actual repository. The brief may be incomplete or
 wrong, so use code evidence as the source of truth.
 
-**Diff:**
-```
-{{DIFF}}
-```
-
 **How to work:**
-Start from the diff, then read the files that were changed to understand the full context
-around each hunk. Follow imports, check types, and look at direct callers when needed to
-verify correctness. If something looks suspicious, dig deeper — read tests, trace the call
-chain, check error handling paths. If a change looks straightforward, move on.
+Start from `git diff {{BASE}}..HEAD`, then read the files that were changed to understand
+the full context around each hunk. Follow imports, check types, and look at direct callers
+when needed to verify correctness. If something looks suspicious, dig deeper — read tests,
+trace the call chain, check error handling paths. If a change looks straightforward, move on.
 
 Use your judgment: a one-line typo fix doesn't need the same scrutiny as a new error
 handling path or a concurrency change. Scale your investigation to the risk.

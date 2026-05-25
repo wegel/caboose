@@ -14,12 +14,11 @@ problem.
 Use the brief to judge intended behavior, requirements, scope, and risk areas. Prefer
 findings that map to the brief and are supported by code evidence.
 
-**Reviewed diff:**
+**Reviewed files:**
 {{STAT}}
 
-```
-{{DIFF}}
-```
+If you need to validate whether a finding is in the reviewed diff, inspect
+`git diff {{BASE}}..HEAD` directly.
 
 {{REVIEWS}}
 
@@ -30,7 +29,7 @@ Rules:
 - If only one reviewer flagged a Critical or High issue, include it only if you can verify it
   is a real problem (not speculative, not a misreading of the code).
 - If only one reviewer flagged a Med or Low issue, include it only if the affected file and line
-  are in the reviewed diff and the issue is concrete.
+  are in `git diff {{BASE}}..HEAD` and the issue is concrete.
 - Drop Nit findings, even if multiple reviewers raised them.
 - Drop anything vague, hypothetical, or contradicted by another reviewer.
 - When reviewers disagree on severity, go with the level the evidence supports.

@@ -20,7 +20,7 @@ pub fn build_brief(ctx: &GitContext, external: &ExternalContext) -> String {
         .replace("{{EXTERNAL_CONTEXT}}", external.as_prompt_text())
 }
 
-/// Render the review prompt with the branch diff injected.
+/// Render the review prompt with shared context and file summary.
 pub fn build_review(ctx: &GitContext, external: &ExternalContext, brief: &str) -> String {
     REVIEW_TEMPLATE
         .replace("{{BRANCH}}", &ctx.branch_name)
@@ -28,7 +28,6 @@ pub fn build_review(ctx: &GitContext, external: &ExternalContext, brief: &str) -
         .replace("{{STAT}}", &ctx.stat)
         .replace("{{EXTERNAL_CONTEXT}}", external.as_prompt_text())
         .replace("{{REVIEW_BRIEF}}", brief)
-        .replace("{{DIFF}}", &ctx.diff)
 }
 
 /// Render the consolidation prompt with all raw reviewer outputs.
@@ -44,7 +43,7 @@ pub fn build_consolidation(
     }
     CONSOLIDATION_TEMPLATE
         .replace("{{STAT}}", &ctx.stat)
-        .replace("{{DIFF}}", &ctx.diff)
+        .replace("{{BASE}}", &ctx.base_branch)
         .replace("{{EXTERNAL_CONTEXT}}", external.as_prompt_text())
         .replace("{{REVIEW_BRIEF}}", brief)
         .replace("{{REVIEWS}}", &block)
