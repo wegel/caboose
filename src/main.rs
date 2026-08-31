@@ -5,16 +5,20 @@ mod config;
 mod consolidate;
 mod context;
 mod external;
+mod ledger;
 mod models;
 mod output;
+mod pipeline;
 mod prompt;
 mod quorum;
 mod stream;
 
-use anyhow::Result;
+use std::path::PathBuf;
+
+use anyhow::{Result, bail};
 use clap::Parser;
 
-use crate::config::Backend;
+use crate::config::{Backend, ClaudeEffort};
 
 // --- CLI definition ---
 
@@ -44,6 +48,14 @@ struct Cli {
     #[arg(long)]
     max_turns: Option<usize>,
 
+    /// Claude reasoning effort for every review stage.
+    #[arg(long, value_enum)]
+    effort: Option<ClaudeEffort>,
+
+    /// Maximum targeted validation rounds.
+    #[arg(long)]
+    max_iterations: Option<usize>,
+
     /// Show model information for the selected backend and exit.
     #[arg(long)]
     list_models: bool,
@@ -51,6 +63,14 @@ struct Cli {
     /// Skip the pre-review brief generation pass.
     #[arg(long)]
     no_brief: bool,
+
+    /// Markdown ledger to read before review and update after review.
+    #[arg(long)]
+    ledger: Option<PathBuf>,
+
+    /// Ignore the configured review ledger for this run.
+    #[arg(long)]
+    no_ledger: bool,
 }
 
 // --- Entry point ---
@@ -67,7 +87,19 @@ async fn main() -> Result<()> {
 
     let backend = cli.backend.unwrap_or(cfg.agent.backend);
     let quorum_size = cli.quorum.unwrap_or(cfg.review.quorum);
+    if !(1..=5).contains(&quorum_size) {
+        bail!("review quorum must be between 1 and 5");
+    }
+    let max_iterations = cli.max_iterations.unwrap_or(cfg.review.max_iterations);
+    if !(1..=5).contains(&max_iterations) {
+        bail!("max validation iterations must be between 1 and 5");
+    }
     let base_branch = cli.base.unwrap_or_else(|| cfg.review.base_branch.clone());
+    let ledger_path = if cli.no_ledger {
+        None
+    } else {
+        cli.ledger.or(cfg.review.ledger.clone())
+    };
     let model = cli.model.or(match backend {
         Backend::Claude => cfg.claude_model.clone(),
         Backend::Codex => cfg.codex.as_ref().and_then(|c| c.model.clone()),
@@ -75,16 +107,17 @@ async fn main() -> Result<()> {
     // --- Gather git context ---
 
     eprintln!();
-    eprintln!(
-        "  {} {}",
-        colors::dim("base"),
-        colors::info(&format!("{base_branch}..HEAD"))
-    );
+    eprintln!("  {} {}", colors::dim("base"), colors::info(&base_branch));
     let ctx = context::gather(&base_branch)?;
-    if ctx.diff.is_empty() {
+    if !ctx.has_changes() {
         eprintln!("  {}", colors::dim("No changes found."));
         return Ok(());
     }
+    eprintln!(
+        "  {} {}",
+        colors::dim("target"),
+        colors::info(&format!("{}..working-tree", ctx.merge_base))
+    );
     eprintln!(
         "  {} {} file{} on {}",
         colors::dim("diff"),
@@ -94,6 +127,10 @@ async fn main() -> Result<()> {
     );
 
     let external_context = external::gather(&cfg, &ctx).await;
+    let review_ledger = ledger::read_optional(ledger_path.as_deref())?;
+    if let Some(path) = ledger_path.as_deref() {
+        eprintln!("  {} {}", colors::dim("ledger"), path.display());
+    }
 
     // Scale max_turns to diff size: base + ~1 turn per file (for Read calls).
     let max_turns = if let Some(max_turns) = cli.max_turns {
@@ -119,21 +156,36 @@ async fn main() -> Result<()> {
         backend,
         model,
         max_turns,
+        effort: match backend {
+            Backend::Claude => Some(cli.effort.unwrap_or(cfg.claude_effort).to_string()),
+            Backend::Codex => {
+                if cli.effort.is_some() {
+                    eprintln!(
+                        "  {} --effort applies only to the Claude backend",
+                        colors::warn("!")
+                    );
+                }
+                None
+            }
+        },
+        workdir: ctx.repo_root.clone(),
     };
 
     // --- Build review brief ---
 
     let review_brief = if cfg.review.brief && !cli.no_brief {
         eprintln!("  {} generating review brief...", colors::dim("brief"));
-        let brief_prompt = prompt::build_brief(&ctx, &external_context);
+        let brief_prompt = prompt::build_brief(&ctx, &external_context, &review_ledger);
         quorum::run_single(&brief_prompt, &agent).await?
     } else {
         "No generated review brief was provided.".to_string()
     };
+    ctx.ensure_unchanged()?;
 
     // --- Run quorum review ---
 
-    let review_prompt = prompt::build_review(&ctx, &external_context, &review_brief);
+    let review_prompt =
+        prompt::build_review(&ctx, &external_context, &review_brief, &review_ledger);
     eprintln!();
     eprintln!("--- caboose review prompt ---");
     eprintln!("{review_prompt}");
@@ -149,27 +201,30 @@ async fn main() -> Result<()> {
         colors::dim(model_label),
     );
     eprintln!();
-    let raw_reviews = quorum::run(quorum_size, &review_prompt, &agent).await?;
-
-    // --- Consolidate ---
-
-    let raw_texts: Vec<String> = raw_reviews.iter().map(|r| r.text.clone()).collect();
-
-    if quorum_size > 1 {
-        eprintln!();
-        eprintln!("  {} cross-validating...", colors::dim("quorum"));
-    }
-    let findings = if quorum_size == 1 {
-        consolidate::parse_findings(&raw_texts[0])?
-    } else {
-        let prompt =
-            prompt::build_consolidation(&ctx, &raw_texts, &external_context, &review_brief);
-        let consolidated = quorum::run_single(&prompt, &agent).await?;
-        consolidate::parse_findings(&consolidated)?
-    };
+    let result = pipeline::run(
+        &ctx,
+        &external_context,
+        &review_brief,
+        &review_ledger,
+        quorum_size,
+        max_iterations,
+        &agent,
+    )
+    .await?;
+    ctx.ensure_unchanged()?;
 
     // --- Output ---
 
-    output::print_review(&findings, &ctx);
+    output::print_review(&result.findings, &ctx);
+    if let Some(path) = ledger_path.as_deref() {
+        eprintln!("  {} updating review ledger...", colors::dim("ledger"));
+        let audit_json = serde_json::to_string_pretty(&result.audit)?;
+        let command = std::env::args().collect::<Vec<_>>().join(" ");
+        let ledger_prompt =
+            prompt::build_ledger(&ctx, &review_ledger, &audit_json, &command, &review_brief);
+        let updated = quorum::run_single(&ledger_prompt, &agent).await?;
+        ledger::write(path, &updated)?;
+        eprintln!("  {} wrote {}", colors::ok("✓"), path.display());
+    }
     Ok(())
 }

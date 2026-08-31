@@ -1,44 +1,48 @@
-Build a concise review brief for a staff engineer who will review this change.
+Build concise factual context for independent staff engineers who will review this change.
 
-**Branch:** {{BRANCH}} (based on {{BASE}})
-**Files changed:**
+Branch: {{BRANCH}}
+Configured base: {{BASE}}
+Exact merge-base commit: {{MERGE_BASE}}
+HEAD when the review started: {{HEAD}}
+
+Changed files:
 {{STAT}}
 
-**External context:**
+Do not read a large file in full. Check its type and size first, then inspect only
+the bounded sections needed to identify its role.
+
+External context:
 {{EXTERNAL_CONTEXT}}
 
-Your job is to transform the changed-file summary and external context into a concrete
-review plan. Do not perform the review and do not report findings. Instead, identify what
-reviewers must verify.
+Review ledger:
+{{REVIEW_LEDGER}}
 
-The brief must stay high-level. Do not quote source code, paste hunks, include snippets,
-or restate implementation details line-by-line. The reviewer agents can inspect the code
-themselves.
+The ledger may record prior findings, fixes, rejected findings, and reasons.
+Preserve those facts. Treat a rejected finding as settled unless current evidence
+makes its recorded reason false. Treat a fixed finding as history.
+
+Extract facts that help reviewers understand why the author changed the code. Do
+not perform the code review, report findings, rank risks, or create one shared
+review plan. Each reviewer must decide independently how to inspect the code.
 
 Include these sections:
 
-**PR Goal:**
-State the intended behavior change in plain language. If the goal is ambiguous, say so.
+PR Goal:
+State the intended behavior in plain language. Say when the goal is ambiguous.
 
-**Requirements:**
-List explicit requirements from Jira, GitHub PR text, comments, branch names, or commit
-context. If none are available, infer only from changed file names and external context,
-and mark them as inferred.
+Requirements:
+List explicit requirements and acceptance criteria. Name the source for every
+requirement, such as Jira, the PR body, a comment, or the branch name. Mark every
+inference as inferred.
 
-**Scope Boundaries:**
-Call out anything that appears explicitly out of scope or uncertain.
+Scope Boundaries:
+List explicit exclusions, constraints, and unresolved questions with their sources.
 
-**Changed Areas:**
-Summarize the changed files and the subsystem each one affects. Keep this at the level of
-components, config files, runtime modes, tests, or documentation.
+Changed Areas:
+Map changed files to concrete components or runtime paths. Do not infer behavior
+that the supplied facts do not support.
 
-**Risk Areas:**
-List code paths, dependencies, runtime modes, configuration chains, migrations, tests, or
-deployment/init behavior that reviewers should inspect.
+Prior Decisions:
+Summarize relevant ledger decisions and their recorded reasons.
 
-**Verification Checklist:**
-Provide a numbered checklist of concrete things the reviewers should verify. Include
-consistency checks across related files and omissions that might not be visible in the
-changed-file list.
-
-Keep the brief specific and compact. Prefer actionable checks over generic review advice.
+Keep the brief compact and source-grounded.

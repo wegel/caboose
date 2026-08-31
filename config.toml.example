@@ -2,9 +2,11 @@
 backend = "claude"   # "claude" or "codex"
 
 [review]
-quorum = 3           # parallel review passes (1 = single-pass, no consolidation)
+quorum = 3           # parallel full-review passes (1-5)
 base_branch = "origin/main" # branch to diff against
-brief = true         # generate a shared review brief before reviewer passes
+brief = true         # extract sourced context before reviewer passes
+max_iterations = 3   # targeted checks for disputed findings (1-5)
+# ledger = ".caboose/review-ledger.md" # optional Markdown ledger for review rounds
 
 [context.github]
 enabled = false
@@ -17,6 +19,7 @@ enabled = false
 [claude]
 # model = "sonnet"   # optional model override
 max_turns = 40       # caboose base turn budget before diff-size adjustment
+effort = "max"       # low, medium, high, xhigh, or max
 
 [codex]
 # model = "gpt-5.4"  # optional model override

@@ -1,5 +1,6 @@
 //! Parallel agent invocation for quorum-based review.
 
+use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::time::Instant;
 
@@ -15,10 +16,13 @@ use crate::stream::{self, ProgressState};
 // --- Public types ---
 
 /// Agent subprocess configuration.
+#[derive(Clone)]
 pub struct AgentConfig {
     pub backend: Backend,
     pub model: Option<String>,
     pub max_turns: usize,
+    pub effort: Option<String>,
+    pub workdir: PathBuf,
 }
 
 /// Stats returned alongside the review text.
@@ -33,19 +37,34 @@ pub struct PassResult {
 
 /// Spawn `n` independent review passes in parallel, returning results from each.
 pub async fn run(n: usize, prompt: &str, cfg: &AgentConfig) -> Result<Vec<PassResult>> {
+    if n == 0 {
+        bail!("review quorum must be at least 1");
+    }
+
     let mut handles = Vec::with_capacity(n);
     for i in 0..n {
         let prompt = prompt.to_string();
         let backend = cfg.backend;
         let model = cfg.model.clone();
         let max_turns = cfg.max_turns;
+        let effort = cfg.effort.clone();
+        let workdir = cfg.workdir.clone();
         let prefix = if n > 1 {
             Some(format!("{}", i + 1))
         } else {
             None
         };
         handles.push(tokio::spawn(async move {
-            let result = invoke(backend, &prompt, model.as_deref(), max_turns, prefix).await;
+            let result = invoke_with_retry(
+                backend,
+                &prompt,
+                model.as_deref(),
+                max_turns,
+                effort.as_deref(),
+                &workdir,
+                prefix,
+            )
+            .await;
             (i, result)
         }));
     }
@@ -63,13 +82,15 @@ pub async fn run(n: usize, prompt: &str, cfg: &AgentConfig) -> Result<Vec<PassRe
     collect_quorum_results(handles, n).await
 }
 
-/// Run a single agent call (used for consolidation).
+/// Run one curator, verifier-resolution, repair, brief, or ledger call.
 pub async fn run_single(prompt: &str, cfg: &AgentConfig) -> Result<String> {
-    let result = invoke(
+    let result = invoke_with_retry(
         cfg.backend,
         prompt,
         cfg.model.as_deref(),
         cfg.max_turns,
+        cfg.effort.as_deref(),
+        &cfg.workdir,
         None,
     )
     .await?;
@@ -82,54 +103,90 @@ async fn collect_quorum_results(
     handles: Vec<tokio::task::JoinHandle<(usize, Result<PassResult>)>>,
     n: usize,
 ) -> Result<Vec<PassResult>> {
-    let mut set = tokio::task::JoinSet::new();
-    for handle in handles {
-        set.spawn(async { handle.await });
-    }
-
     let mut results: Vec<Option<PassResult>> = (0..n).map(|_| None).collect();
     let mut errors: Vec<String> = Vec::new();
 
-    while let Some(join_result) = set.join_next().await {
+    for handle in handles {
+        let join_result = handle.await;
         match join_result {
-            Ok(Ok((i, Ok(pass)))) => {
+            Ok((i, Ok(pass))) => {
                 results[i] = Some(pass);
             }
-            Ok(Ok((i, Err(e)))) => {
+            Ok((i, Err(e))) => {
                 eprintln!(
-                    "  {} pass {} — {}",
+                    "  {} pass {}: {}",
                     colors::err("✗"),
                     i + 1,
                     colors::dim(&format!("{e:#}"))
                 );
                 errors.push(format!("pass {}: {e:#}", i + 1));
             }
-            Ok(Err(e)) | Err(e) => {
-                eprintln!("  {} pass panicked — {e}", colors::err("✗"));
+            Err(e) => {
+                eprintln!("  {} pass panicked: {e}", colors::err("✗"));
                 errors.push(format!("panicked: {e}"));
             }
         }
     }
 
     let successful: Vec<PassResult> = results.into_iter().flatten().collect();
-    if successful.is_empty() {
-        bail!("all passes failed:\n{}", errors.join("\n"));
+    if successful.len() != n {
+        bail!(
+            "only {} of {n} required passes succeeded:\n{}",
+            successful.len(),
+            errors.join("\n")
+        );
     }
     Ok(successful)
 }
 
 // --- Agent invocation ---
 
+async fn invoke_with_retry(
+    backend: Backend,
+    prompt: &str,
+    model: Option<&str>,
+    max_turns: usize,
+    effort: Option<&str>,
+    workdir: &Path,
+    prefix: Option<String>,
+) -> Result<PassResult> {
+    let first = invoke(
+        backend,
+        prompt,
+        model,
+        max_turns,
+        effort,
+        workdir,
+        prefix.clone(),
+    )
+    .await;
+    match first {
+        Ok(result) => Ok(result),
+        Err(first_error) => {
+            eprintln!(
+                "  {} agent call failed; retrying once: {}",
+                colors::warn("!"),
+                colors::dim(&format!("{first_error:#}"))
+            );
+            invoke(backend, prompt, model, max_turns, effort, workdir, prefix)
+                .await
+                .with_context(|| format!("retry failed after: {first_error:#}"))
+        }
+    }
+}
+
 async fn invoke(
     backend: Backend,
     prompt: &str,
     model: Option<&str>,
     max_turns: usize,
+    effort: Option<&str>,
+    workdir: &Path,
     prefix: Option<String>,
 ) -> Result<PassResult> {
     match backend {
-        Backend::Claude => invoke_claude(prompt, model, max_turns, prefix).await,
-        Backend::Codex => invoke_codex(prompt, model).await,
+        Backend::Claude => invoke_claude(prompt, model, max_turns, effort, workdir, prefix).await,
+        Backend::Codex => invoke_codex(prompt, model, workdir).await,
     }
 }
 
@@ -138,6 +195,8 @@ async fn invoke_claude(
     prompt: &str,
     model: Option<&str>,
     max_turns: usize,
+    effort: Option<&str>,
+    workdir: &Path,
     prefix: Option<String>,
 ) -> Result<PassResult> {
     let mut cmd = Command::new("claude");
@@ -150,13 +209,18 @@ async fn invoke_claude(
         "--verbose",
         "--include-partial-messages",
         "--permission-mode",
-        "bypassPermissions",
+        "plan",
         "--max-turns",
         &max_turns.to_string(),
+        "--no-session-persistence",
     ]);
     if let Some(m) = model {
         cmd.args(["--model", m]);
     }
+    if let Some(effort) = effort {
+        cmd.args(["--effort", effort]);
+    }
+    cmd.current_dir(workdir);
     cmd.stdin(Stdio::piped());
     cmd.stdout(Stdio::piped());
     cmd.stderr(Stdio::null());
@@ -199,12 +263,13 @@ async fn invoke_claude(
     })
 }
 
-async fn invoke_codex(prompt: &str, model: Option<&str>) -> Result<PassResult> {
+async fn invoke_codex(prompt: &str, model: Option<&str>, workdir: &Path) -> Result<PassResult> {
     let mut cmd = Command::new("codex");
-    cmd.args(["exec", "--full-auto"]);
+    cmd.args(["exec", "--sandbox", "read-only", "--ephemeral"]);
     if let Some(m) = model {
         cmd.args(["-m", m]);
     }
+    cmd.current_dir(workdir);
     cmd.stdin(Stdio::piped());
     cmd.stdout(Stdio::piped());
     cmd.stderr(Stdio::inherit());

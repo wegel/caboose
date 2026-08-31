@@ -26,6 +26,30 @@ impl fmt::Display for Backend {
     }
 }
 
+/// Claude's reasoning effort for each reviewer and curator call.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Deserialize, ValueEnum)]
+#[serde(rename_all = "lowercase")]
+pub enum ClaudeEffort {
+    Low,
+    Medium,
+    High,
+    Xhigh,
+    #[default]
+    Max,
+}
+
+impl fmt::Display for ClaudeEffort {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Low => write!(f, "low"),
+            Self::Medium => write!(f, "medium"),
+            Self::High => write!(f, "high"),
+            Self::Xhigh => write!(f, "xhigh"),
+            Self::Max => write!(f, "max"),
+        }
+    }
+}
+
 /// Top-level configuration.
 #[derive(Deserialize)]
 pub struct Config {
@@ -43,6 +67,8 @@ pub struct Config {
     pub claude_max_turns: usize,
     #[serde(skip)]
     pub claude_model: Option<String>,
+    #[serde(skip)]
+    pub claude_effort: ClaudeEffort,
 }
 
 /// Agent backend selection.
@@ -61,6 +87,9 @@ pub struct ReviewSection {
     pub base_branch: String,
     #[serde(default = "default_review_brief")]
     pub brief: bool,
+    #[serde(default = "default_max_iterations")]
+    pub max_iterations: usize,
+    pub ledger: Option<PathBuf>,
 }
 
 /// External context providers.
@@ -82,7 +111,7 @@ pub struct GithubContextSection {
 }
 
 /// Jira context collected through a user-configured command.
-#[derive(Deserialize)]
+#[derive(Default, Deserialize)]
 pub struct JiraContextSection {
     #[serde(default)]
     pub enabled: bool,
@@ -96,6 +125,8 @@ pub struct ClaudeSection {
     pub model: Option<String>,
     #[serde(default = "default_max_turns")]
     pub max_turns: usize,
+    #[serde(default = "default_effort")]
+    pub effort: ClaudeEffort,
 }
 
 /// Codex-specific overrides.
@@ -127,6 +158,11 @@ impl Config {
             .as_ref()
             .and_then(|c| c.model.clone())
             .or_else(default_claude_model);
+        cfg.claude_effort = cfg
+            .claude
+            .as_ref()
+            .map(|c| c.effort)
+            .unwrap_or_else(default_effort);
         Ok(cfg)
     }
 }
@@ -145,6 +181,9 @@ fn default_base_branch() -> String {
 fn default_review_brief() -> bool {
     true
 }
+fn default_max_iterations() -> usize {
+    3
+}
 fn default_github_command() -> String {
     "gh pr view --json number,title,body,state,author,url,comments,reviews".to_string()
 }
@@ -153,6 +192,9 @@ fn default_claude_model() -> Option<String> {
 }
 fn default_max_turns() -> usize {
     40
+}
+fn default_effort() -> ClaudeEffort {
+    ClaudeEffort::Max
 }
 
 impl Default for AgentSection {
@@ -169,6 +211,8 @@ impl Default for ReviewSection {
             quorum: default_quorum(),
             base_branch: default_base_branch(),
             brief: default_review_brief(),
+            max_iterations: default_max_iterations(),
+            ledger: None,
         }
     }
 }
@@ -178,15 +222,6 @@ impl Default for GithubContextSection {
         Self {
             enabled: false,
             command: default_github_command(),
-        }
-    }
-}
-
-impl Default for JiraContextSection {
-    fn default() -> Self {
-        Self {
-            enabled: false,
-            issue_command: None,
         }
     }
 }

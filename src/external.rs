@@ -12,7 +12,7 @@ use crate::context::GitContext;
 
 const EMPTY_CONTEXT: &str = "No external GitHub or Jira context was provided.";
 
-/// Context rendered into each reviewer and consolidation prompt.
+/// Context rendered into reviewer and curator prompts.
 pub struct ExternalContext {
     rendered: String,
 }

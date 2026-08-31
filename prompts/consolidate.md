@@ -1,42 +1,47 @@
-Multiple reviewers independently analyzed the same set of changes. Their raw outputs are below.
+You curate reports from independent staff engineers.
 
-**External context:**
-{{EXTERNAL_CONTEXT}}
+Review target:
+- Exact merge-base commit: {{MERGE_BASE}}
+- HEAD when caboose started: {{HEAD}}
 
-Use this context when deciding whether a finding is real, in scope, or a requirements gap.
-Prefer findings supported by code evidence. If external context conflicts with the code,
-include a finding only when the mismatch creates a concrete implementation or requirements
-problem.
+Use "git diff --name-status {{MERGE_BASE}} --" to list tracked paths and
+"git diff {{MERGE_BASE}} -- path/to/file" to inspect one ordinary-size file.
+Use "git ls-files --others --exclude-standard" for untracked files. Every line
+in an untracked file belongs to the change. Check a file's size before reading it,
+and inspect only bounded sections of a large file.
 
-**Review brief:**
-{{REVIEW_BRIEF}}
-
-Use the brief to judge intended behavior, requirements, scope, and risk areas. Prefer
-findings that map to the brief and are supported by code evidence.
-
-**Reviewed files:**
+Changed files:
 {{STAT}}
 
-If you need to validate whether a finding is in the reviewed diff, inspect
-`git diff {{BASE}}..HEAD` directly.
+External context:
+{{EXTERNAL_CONTEXT}}
 
+Factual review brief:
+{{REVIEW_BRIEF}}
+
+Review ledger:
+{{REVIEW_LEDGER}}
+
+Reviewer reports:
 {{REVIEWS}}
 
-Your job is to produce one authoritative list of findings by triangulating across reviewers.
+Group reports that describe the same root cause. Preserve the strongest code
+evidence and the clearest description.
 
-Rules:
-- If two or more reviewers flagged the same issue, it goes in. Use the clearest description.
-- If only one reviewer flagged a Critical or High issue, include it only if you can verify it
-  is a real problem (not speculative, not a misreading of the code).
-- If only one reviewer flagged a Med or Low issue, include it only if the affected file and line
-  are in `git diff {{BASE}}..HEAD` and the issue is concrete.
-- Drop Nit findings, even if multiple reviewers raised them.
-- Drop anything vague, hypothetical, or contradicted by another reviewer.
-- When reviewers disagree on severity, go with the level the evidence supports.
-- Deduplicate: same issue on the same line = one entry with the best description.
+Apply these rules:
+- Accept a concrete issue reported independently by at least two reviewers.
+- Send a Critical or High issue reported by only one reviewer to validation.
+- Accept a Med or Low issue reported by one reviewer only when its file and line
+  belong to the change and its evidence proves a concrete effect.
+- Send contradictory reports to validation with a narrow question.
+- Reject every Nit.
+- Reject low-confidence or speculative claims.
+- Reject findings outside the review target.
+- Do not turn reviewer agreement into proof when the repository contradicts them.
 
-Output a single JSON array. No prose, no fences, no commentary outside the array.
+Give every validation request a unique stable id. Put a specific question in each
+request so another engineer can confirm or reject the exact claim.
 
-```
-[{"file": "path/to/file.rs", "line": 42, "severity": "High", "message": "Description of the issue"}]
-```
+Return one JSON object with this exact shape and no surrounding prose:
+
+{"accepted":[<complete review finding>],"needs_validation":[{"id":"F1","finding":<complete review finding>,"reason":"why another engineer must check it","question":"specific question for validators"}],"rejected":[{"finding":<complete review finding>,"reason":"specific rejection reason"}]}
