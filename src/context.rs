@@ -85,13 +85,43 @@ impl GitContext {
     /// Fail when HEAD or a reviewed file changed while reviewer agents were running.
     pub fn ensure_unchanged(&self) -> Result<()> {
         let current = capture_manifest(&self.repo_root, &self.merge_base)?;
-        if current == self.manifest {
+        if current.matches(&self.manifest) {
             return Ok(());
         }
 
         bail!(
             "review target changed while caboose was running; discard this result and run caboose again"
         )
+    }
+}
+
+impl ReviewManifest {
+    fn matches(&self, other: &Self) -> bool {
+        self.head_commit == other.head_commit
+            && self.files.len() == other.files.len()
+            && self
+                .files
+                .iter()
+                .zip(&other.files)
+                .all(|(current, original)| current.matches(original))
+    }
+}
+
+impl FileStamp {
+    fn matches(&self, other: &Self) -> bool {
+        if self.path != other.path
+            || self.len != other.len
+            || self.kind != other.kind
+            || self.link_target != other.link_target
+        {
+            return false;
+        }
+
+        match (self.content_hash, other.content_hash) {
+            (Some(current), Some(original)) => current == original,
+            (None, None) => self.modified_nanos == other.modified_nanos,
+            _ => false,
+        }
     }
 }
 

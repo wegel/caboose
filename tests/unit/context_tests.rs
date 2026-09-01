@@ -1,8 +1,9 @@
 use std::fs::{self, OpenOptions};
 use std::path::Path;
 use std::process::Command;
+use std::time::Duration;
 
-use super::gather_from;
+use super::{CONTENT_HASH_LIMIT, gather_from};
 
 fn git(repo: &Path, args: &[&str]) {
     let status = Command::new("git")
@@ -77,6 +78,53 @@ fn detects_a_file_changed_during_review() {
     let result = context.ensure_unchanged();
 
     assert!(result.is_err());
+}
+
+#[test]
+fn accepts_mtime_only_change_when_file_has_a_content_hash() {
+    let repo = repo();
+    let tracked = repo.path().join("tracked.txt");
+    fs::write(&tracked, "reviewed contents\n").expect("edit tracked file");
+    let context = gather_from(repo.path(), "base").expect("gather context");
+
+    let original_mtime = fs::metadata(&tracked)
+        .expect("tracked file metadata")
+        .modified()
+        .expect("tracked file mtime");
+    fs::File::options()
+        .write(true)
+        .open(&tracked)
+        .expect("open tracked file")
+        .set_times(fs::FileTimes::new().set_modified(original_mtime + Duration::from_secs(60)))
+        .expect("change tracked file mtime");
+
+    assert!(context.ensure_unchanged().is_ok());
+}
+
+#[test]
+fn rejects_mtime_only_change_when_file_is_too_large_to_hash() {
+    let repo = repo();
+    let tracked = repo.path().join("tracked.txt");
+    OpenOptions::new()
+        .write(true)
+        .open(&tracked)
+        .expect("open tracked file")
+        .set_len(CONTENT_HASH_LIMIT + 1)
+        .expect("make tracked file sparse");
+    let context = gather_from(repo.path(), "base").expect("gather context");
+
+    let original_mtime = fs::metadata(&tracked)
+        .expect("tracked file metadata")
+        .modified()
+        .expect("tracked file mtime");
+    fs::File::options()
+        .write(true)
+        .open(&tracked)
+        .expect("open tracked file")
+        .set_times(fs::FileTimes::new().set_modified(original_mtime + Duration::from_secs(60)))
+        .expect("change tracked file mtime");
+
+    assert!(context.ensure_unchanged().is_err());
 }
 
 #[cfg(unix)]
