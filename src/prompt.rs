@@ -9,7 +9,6 @@ const TRIAGE_TEMPLATE: &str = include_str!("../prompts/consolidate.md");
 const VALIDATE_TEMPLATE: &str = include_str!("../prompts/validate.md");
 const RESOLVE_TEMPLATE: &str = include_str!("../prompts/resolve.md");
 const REPAIR_TEMPLATE: &str = include_str!("../prompts/repair.md");
-const LEDGER_TEMPLATE: &str = include_str!("../prompts/ledger.md");
 
 pub fn build_brief(ctx: &GitContext, external: &ExternalContext, ledger: &str) -> String {
     render_target(BRIEF_TEMPLATE, ctx)
@@ -67,20 +66,6 @@ pub fn build_repair(kind: &str, raw: &str, error: &str, schema: &str) -> String 
         .replace("{{ERROR}}", error)
         .replace("{{SCHEMA}}", schema)
         .replace("{{RAW_OUTPUT}}", raw)
-}
-
-pub fn build_ledger(
-    ctx: &GitContext,
-    existing_ledger: &str,
-    audit_json: &str,
-    command: &str,
-    brief: &str,
-) -> String {
-    render_target(LEDGER_TEMPLATE, ctx)
-        .replace("{{EXISTING_LEDGER}}", existing_ledger)
-        .replace("{{REVIEW_AUDIT_JSON}}", audit_json)
-        .replace("{{COMMAND}}", command)
-        .replace("{{REVIEW_BRIEF}}", brief)
 }
 
 fn render_target(template: &str, ctx: &GitContext) -> String {

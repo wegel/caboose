@@ -224,12 +224,16 @@ async fn main() -> Result<()> {
     output::print_review(&result.findings, &ctx);
     if let Some(path) = ledger_path.as_deref() {
         eprintln!("  {} updating review ledger...", colors::dim("ledger"));
-        let audit_json = serde_json::to_string_pretty(&result.audit)?;
         let command = std::env::args().collect::<Vec<_>>().join(" ");
-        let ledger_prompt =
-            prompt::build_ledger(&ctx, &review_ledger, &audit_json, &command, &review_brief);
-        let updated = quorum::run_single(&ledger_prompt, &agent).await?;
-        ledger::write(path, &updated)?;
+        let metadata = ledger::RoundMetadata {
+            branch: &ctx.branch_name,
+            base: &ctx.base_branch,
+            merge_base: &ctx.merge_base,
+            head: &ctx.head_commit,
+            command: &command,
+        };
+        let current_ledger = ledger::read_optional(Some(path))?;
+        ledger::append_round(path, &current_ledger, &result.audit, &metadata)?;
         eprintln!("  {} wrote {}", colors::ok("✓"), path.display());
     }
     Ok(())

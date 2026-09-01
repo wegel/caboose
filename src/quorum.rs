@@ -155,3 +155,7 @@ async fn collect_results(
     }
     Ok(successful)
 }
+
+#[cfg(test)]
+#[path = "../tests/unit/quorum_tests.rs"]
+mod tests;

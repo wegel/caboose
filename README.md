@@ -136,11 +136,11 @@ its own review plan. Use `--no-brief` or `brief = false` to skip that extra pass
 
 When `--ledger <path>` or `review.ledger` is set, caboose reads that Markdown
 ledger before each review and injects it into reviewer, curator, and validator
-prompts. After Caboose prints the findings, it asks the configured agent to write
-the complete updated ledger from `prompts/ledger.md`. Each round records reviewer
-evidence, accepted findings, rejected findings with reasons, and validator
-verdicts. A coding agent can edit the file between rounds to record fixes or
-rejections.
+prompts. After Caboose prints the findings, Rust code appends a round built from
+the typed review audit and atomically replaces the file. Each round records
+reviewer evidence, accepted findings, rejected findings with reasons, and
+validator verdicts. Existing bytes remain unchanged, so a coding agent can add
+fixes, reasons, or `wontfix` decisions between rounds without losing them.
 
 ## Backends
 
