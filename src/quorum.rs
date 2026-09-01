@@ -1,21 +1,14 @@
-//! Parallel agent invocation for quorum-based review.
+//! Parallel agent calls for quorum-based review.
 
-use std::path::{Path, PathBuf};
-use std::process::Stdio;
-use std::time::Instant;
+use std::path::PathBuf;
 
-use anyhow::{Context, Result, bail};
-use serde_json::Value;
-use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
-use tokio::process::Command;
+use anyhow::{Result, bail};
 
+use crate::agent;
 use crate::colors;
 use crate::config::Backend;
-use crate::stream::{self, ProgressState};
 
-// --- Public types ---
-
-/// Agent subprocess configuration.
+/// Settings for one agent subprocess.
 #[derive(Clone)]
 pub struct AgentConfig {
     pub backend: Backend,
@@ -25,110 +18,134 @@ pub struct AgentConfig {
     pub workdir: PathBuf,
 }
 
-/// Stats returned alongside the review text.
+/// Agent output and subprocess statistics from one pass.
+#[derive(Clone, Debug)]
 pub struct PassResult {
     pub text: String,
     pub turns: Option<u64>,
     pub cost: Option<f64>,
     pub elapsed_secs: u64,
+    pub pass_number: usize,
+    assistant_outputs: Vec<String>,
 }
 
-// --- Public API ---
+impl PassResult {
+    pub(crate) fn new(
+        assistant_outputs: Vec<String>,
+        turns: Option<u64>,
+        cost: Option<f64>,
+        elapsed_secs: u64,
+    ) -> Self {
+        let text = assistant_outputs.first().cloned().unwrap_or_default();
+        Self {
+            text,
+            turns,
+            cost,
+            elapsed_secs,
+            pass_number: 1,
+            assistant_outputs,
+        }
+    }
 
-/// Spawn `n` independent review passes in parallel, returning results from each.
-pub async fn run(n: usize, prompt: &str, cfg: &AgentConfig) -> Result<Vec<PassResult>> {
+    /// Return every captured assistant output in parse order.
+    pub fn candidates(&self) -> impl Iterator<Item = &str> {
+        self.assistant_outputs.iter().map(String::as_str)
+    }
+
+    /// Format every captured output for a failure artifact or repair call.
+    pub fn diagnostic_text(&self) -> String {
+        if self.assistant_outputs.is_empty() {
+            return "<no assistant output was captured>".to_string();
+        }
+        self.assistant_outputs
+            .iter()
+            .enumerate()
+            .map(|(index, output)| format!("--- assistant output {} ---\n{output}", index + 1))
+            .collect::<Vec<_>>()
+            .join("\n\n")
+    }
+}
+
+/// Spawn `n` passes and require each agent to satisfy a JSON schema.
+pub async fn run_structured(
+    n: usize,
+    prompt: &str,
+    cfg: &AgentConfig,
+    schema: &str,
+) -> Result<Vec<PassResult>> {
+    run_inner(n, prompt, cfg, Some(schema)).await
+}
+
+async fn run_inner(
+    n: usize,
+    prompt: &str,
+    cfg: &AgentConfig,
+    schema: Option<&str>,
+) -> Result<Vec<PassResult>> {
     if n == 0 {
         bail!("review quorum must be at least 1");
     }
 
     let mut handles = Vec::with_capacity(n);
-    for i in 0..n {
+    for index in 0..n {
         let prompt = prompt.to_string();
-        let backend = cfg.backend;
-        let model = cfg.model.clone();
-        let max_turns = cfg.max_turns;
-        let effort = cfg.effort.clone();
-        let workdir = cfg.workdir.clone();
-        let prefix = if n > 1 {
-            Some(format!("{}", i + 1))
-        } else {
-            None
-        };
+        let cfg = cfg.clone();
+        let schema = schema.map(str::to_string);
+        let prefix = (n > 1).then(|| (index + 1).to_string());
         handles.push(tokio::spawn(async move {
-            let result = invoke_with_retry(
-                backend,
-                &prompt,
-                model.as_deref(),
-                max_turns,
-                effort.as_deref(),
-                &workdir,
-                prefix,
-            )
-            .await;
-            (i, result)
+            let mut result =
+                agent::invoke_with_retry(&prompt, &cfg, prefix, schema.as_deref()).await;
+            if let Ok(pass) = &mut result {
+                pass.pass_number = index + 1;
+            }
+            (index, result)
         }));
     }
 
-    if n == 1 {
-        let (_, result) = handles
-            .into_iter()
-            .next()
-            .unwrap()
-            .await
-            .map_err(|e| anyhow::anyhow!("pass panicked: {e}"))?;
-        return Ok(vec![result?]);
-    }
-
-    collect_quorum_results(handles, n).await
+    collect_results(handles, n).await
 }
 
-/// Run one curator, verifier-resolution, repair, brief, or ledger call.
+/// Run one unstructured brief or ledger call and return its final text.
 pub async fn run_single(prompt: &str, cfg: &AgentConfig) -> Result<String> {
-    let result = invoke_with_retry(
-        cfg.backend,
-        prompt,
-        cfg.model.as_deref(),
-        cfg.max_turns,
-        cfg.effort.as_deref(),
-        &cfg.workdir,
-        None,
-    )
-    .await?;
+    let result = agent::invoke_with_retry(prompt, cfg, None, None).await?;
     Ok(result.text)
 }
 
-// --- Quorum collection ---
+/// Run one structured curator, validator, resolver, or repair call.
+pub async fn run_single_structured(
+    prompt: &str,
+    cfg: &AgentConfig,
+    schema: &str,
+) -> Result<PassResult> {
+    agent::invoke_with_retry(prompt, cfg, None, Some(schema)).await
+}
 
-async fn collect_quorum_results(
+async fn collect_results(
     handles: Vec<tokio::task::JoinHandle<(usize, Result<PassResult>)>>,
     n: usize,
 ) -> Result<Vec<PassResult>> {
     let mut results: Vec<Option<PassResult>> = (0..n).map(|_| None).collect();
-    let mut errors: Vec<String> = Vec::new();
-
+    let mut errors = Vec::new();
     for handle in handles {
-        let join_result = handle.await;
-        match join_result {
-            Ok((i, Ok(pass))) => {
-                results[i] = Some(pass);
-            }
-            Ok((i, Err(e))) => {
+        match handle.await {
+            Ok((index, Ok(pass))) => results[index] = Some(pass),
+            Ok((index, Err(error))) => {
                 eprintln!(
-                    "  {} pass {}: {}",
+                    "  {} pass [{}]: {}",
                     colors::err("✗"),
-                    i + 1,
-                    colors::dim(&format!("{e:#}"))
+                    index + 1,
+                    colors::dim(&format!("{error:#}"))
                 );
-                errors.push(format!("pass {}: {e:#}", i + 1));
+                errors.push(format!("pass [{}]: {error:#}", index + 1));
             }
-            Err(e) => {
-                eprintln!("  {} pass panicked: {e}", colors::err("✗"));
-                errors.push(format!("panicked: {e}"));
+            Err(error) => {
+                eprintln!("  {} pass panicked: {error}", colors::err("✗"));
+                errors.push(format!("panicked: {error}"));
             }
         }
     }
 
-    let successful: Vec<PassResult> = results.into_iter().flatten().collect();
+    let successful = results.into_iter().flatten().collect::<Vec<_>>();
     if successful.len() != n {
         bail!(
             "only {} of {n} required passes succeeded:\n{}",
@@ -137,222 +154,4 @@ async fn collect_quorum_results(
         );
     }
     Ok(successful)
-}
-
-// --- Agent invocation ---
-
-async fn invoke_with_retry(
-    backend: Backend,
-    prompt: &str,
-    model: Option<&str>,
-    max_turns: usize,
-    effort: Option<&str>,
-    workdir: &Path,
-    prefix: Option<String>,
-) -> Result<PassResult> {
-    let first = invoke(
-        backend,
-        prompt,
-        model,
-        max_turns,
-        effort,
-        workdir,
-        prefix.clone(),
-    )
-    .await;
-    match first {
-        Ok(result) => Ok(result),
-        Err(first_error) => {
-            eprintln!(
-                "  {} agent call failed; retrying once: {}",
-                colors::warn("!"),
-                colors::dim(&format!("{first_error:#}"))
-            );
-            invoke(backend, prompt, model, max_turns, effort, workdir, prefix)
-                .await
-                .with_context(|| format!("retry failed after: {first_error:#}"))
-        }
-    }
-}
-
-async fn invoke(
-    backend: Backend,
-    prompt: &str,
-    model: Option<&str>,
-    max_turns: usize,
-    effort: Option<&str>,
-    workdir: &Path,
-    prefix: Option<String>,
-) -> Result<PassResult> {
-    match backend {
-        Backend::Claude => invoke_claude(prompt, model, max_turns, effort, workdir, prefix).await,
-        Backend::Codex => invoke_codex(prompt, model, workdir).await,
-    }
-}
-
-/// Invoke claude using stream-json for real-time event streaming.
-async fn invoke_claude(
-    prompt: &str,
-    model: Option<&str>,
-    max_turns: usize,
-    effort: Option<&str>,
-    workdir: &Path,
-    prefix: Option<String>,
-) -> Result<PassResult> {
-    let mut cmd = Command::new("claude");
-    cmd.args([
-        "-p",
-        "--input-format",
-        "stream-json",
-        "--output-format",
-        "stream-json",
-        "--verbose",
-        "--include-partial-messages",
-        "--permission-mode",
-        "plan",
-        "--max-turns",
-        &max_turns.to_string(),
-        "--no-session-persistence",
-    ]);
-    if let Some(m) = model {
-        cmd.args(["--model", m]);
-    }
-    if let Some(effort) = effort {
-        cmd.args(["--effort", effort]);
-    }
-    cmd.current_dir(workdir);
-    cmd.stdin(Stdio::piped());
-    cmd.stdout(Stdio::piped());
-    cmd.stderr(Stdio::null());
-
-    let quorum_mode = prefix.is_some();
-    let start = Instant::now();
-    let mut child = cmd.spawn().context("failed to spawn claude")?;
-
-    send_prompt(&mut child, prompt).await;
-    let (result_text, last_error, turns, cost) = read_events(&mut child, prefix, quorum_mode).await;
-
-    let elapsed_secs = start.elapsed().as_secs();
-    let status = child.wait().await?;
-    if !status.success() {
-        bail!(
-            "{}",
-            if !last_error.is_empty() {
-                last_error
-            } else {
-                "unknown error".to_string()
-            }
-        );
-    }
-
-    if !quorum_mode {
-        let tmp = PassResult {
-            text: String::new(),
-            turns,
-            cost,
-            elapsed_secs,
-        };
-        eprintln!("  {} {}", colors::ok("✓"), format_pass_stats(&tmp));
-    }
-
-    Ok(PassResult {
-        text: result_text,
-        turns,
-        cost,
-        elapsed_secs,
-    })
-}
-
-async fn invoke_codex(prompt: &str, model: Option<&str>, workdir: &Path) -> Result<PassResult> {
-    let mut cmd = Command::new("codex");
-    cmd.args(["exec", "--sandbox", "read-only", "--ephemeral"]);
-    if let Some(m) = model {
-        cmd.args(["-m", m]);
-    }
-    cmd.current_dir(workdir);
-    cmd.stdin(Stdio::piped());
-    cmd.stdout(Stdio::piped());
-    cmd.stderr(Stdio::inherit());
-
-    let start = Instant::now();
-    let mut child = cmd.spawn().context("failed to spawn codex")?;
-
-    let mut stdin = child.stdin.take().expect("stdin was piped");
-    let prompt = prompt.to_string();
-    tokio::spawn(async move {
-        let _ = stdin.write_all(prompt.as_bytes()).await;
-        let _ = stdin.shutdown().await;
-    });
-
-    let output = child.wait_with_output().await?;
-    if !output.status.success() {
-        bail!("{}", String::from_utf8_lossy(&output.stdout).trim());
-    }
-    Ok(PassResult {
-        text: String::from_utf8_lossy(&output.stdout).to_string(),
-        turns: None,
-        cost: None,
-        elapsed_secs: start.elapsed().as_secs(),
-    })
-}
-
-// --- Helpers ---
-
-/// Send prompt as a stream-json user message envelope.
-async fn send_prompt(child: &mut tokio::process::Child, prompt: &str) {
-    let mut stdin = child.stdin.take().expect("stdin was piped");
-    let envelope = serde_json::json!({
-        "type": "user",
-        "message": {
-            "role": "user",
-            "content": [{"type": "text", "text": prompt}]
-        }
-    })
-    .to_string();
-    tokio::spawn(async move {
-        let _ = stdin.write_all(envelope.as_bytes()).await;
-        let _ = stdin.write_all(b"\n").await;
-        let _ = stdin.shutdown().await;
-    });
-}
-
-/// Read stream-json events, display progress, and collect results.
-async fn read_events(
-    child: &mut tokio::process::Child,
-    prefix: Option<String>,
-    quorum_mode: bool,
-) -> (String, String, Option<u64>, Option<f64>) {
-    let stdout = child.stdout.take().expect("stdout was piped");
-    let mut lines = BufReader::new(stdout).lines();
-    let mut result_text = String::new();
-    let mut last_error = String::new();
-    let mut turns: Option<u64> = None;
-    let mut cost: Option<f64> = None;
-    let mut progress = ProgressState::new(prefix, quorum_mode);
-
-    while let Ok(Some(line)) = lines.next_line().await {
-        if let Ok(event) = serde_json::from_str::<Value>(&line) {
-            progress.handle_event(&event);
-            stream::collect_result_meta(&event, &mut turns, &mut cost);
-            stream::collect_text(&event, &mut result_text);
-            if let Some(err) = stream::extract_error(&event) {
-                last_error = err;
-            }
-        }
-    }
-
-    progress.flush();
-    (result_text, last_error, turns, cost)
-}
-
-fn format_pass_stats(r: &PassResult) -> String {
-    let mut parts = Vec::new();
-    if let Some(t) = r.turns {
-        parts.push(format!("{t} turn{}", if t == 1 { "" } else { "s" }));
-    }
-    if let Some(c) = r.cost {
-        parts.push(format!("${c:.3}"));
-    }
-    parts.push(format!("{}s", r.elapsed_secs));
-    colors::dim(&parts.join(" · "))
 }

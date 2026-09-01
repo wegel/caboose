@@ -1,17 +1,19 @@
 //! Evidence-based review, triage, and targeted validation loop.
 
-use anyhow::{Context, Result, bail};
+use anyhow::{Result, bail};
 
 use crate::colors;
 use crate::consolidate::{
     RejectedFinding, ReviewAudit, ReviewFinding, ReviewReport, TriageReport, ValidationReport,
     ValidationRequest, ValidationRound, finish_triage, parse_review_report, parse_triage_report,
-    parse_validation_report, restrict_resolution, schema_for, user_findings,
+    parse_validation_report, restrict_resolution, user_findings,
 };
 use crate::context::GitContext;
+use crate::contracts;
 use crate::external::ExternalContext;
 use crate::prompt;
-use crate::quorum::{self, AgentConfig};
+use crate::quorum::{self, AgentConfig, PassResult};
+use crate::recovery;
 
 /// The accepted findings and full evidence trail from one Caboose run.
 pub struct PipelineResult {
@@ -71,16 +73,18 @@ async fn reviewer_reports(
     agent: &AgentConfig,
 ) -> Result<Vec<ReviewReport>> {
     let review_prompt = prompt::build_review(ctx, external, brief, ledger);
-    let raw_reviews = quorum::run(quorum_size, &review_prompt, agent).await?;
+    let schema = contracts::schema_for("review");
+    let raw_reviews = quorum::run_structured(quorum_size, &review_prompt, agent, &schema).await?;
     ctx.ensure_unchanged()?;
     let mut reports = Vec::with_capacity(raw_reviews.len());
-    for (index, pass) in raw_reviews.iter().enumerate() {
-        let report = parse_with_repair(
+    for pass in &raw_reviews {
+        let report = recovery::parse_with_repair(
             "review",
-            &pass.text,
+            pass,
+            ctx,
             agent,
             parse_review_report,
-            &format!("reviewer {}", index + 1),
+            &format!("reviewer [{}]", pass.pass_number),
         )
         .await?;
         ctx.ensure_unchanged()?;
@@ -104,11 +108,13 @@ async fn initial_triage(
     );
     let reports_json = serde_json::to_string_pretty(reports)?;
     let triage_prompt = prompt::build_triage(ctx, &reports_json, external, brief, ledger);
-    let raw_triage = quorum::run_single(&triage_prompt, agent).await?;
+    let schema = contracts::schema_for("triage");
+    let raw_triage = quorum::run_single_structured(&triage_prompt, agent, &schema).await?;
     ctx.ensure_unchanged()?;
-    let mut triage = parse_with_repair(
+    let mut triage = recovery::parse_with_repair(
         "triage",
         &raw_triage,
+        ctx,
         agent,
         parse_triage_report,
         "initial triage",
@@ -170,16 +176,22 @@ async fn validator_reports(
     let requests_json = serde_json::to_string_pretty(requests)?;
     let validation_prompt =
         prompt::build_validation(config.ctx, &requests_json, config.brief, config.ledger);
-    let raw_reports = quorum::run(config.validator_count, &validation_prompt, config.agent).await?;
+    let schema = contracts::schema_for("validation");
+    let raw_reports = quorum::run_structured(
+        config.validator_count,
+        &validation_prompt,
+        config.agent,
+        &schema,
+    )
+    .await?;
     config.ctx.ensure_unchanged()?;
     let request_ids = requests
         .iter()
         .map(|request| request.id.as_str())
         .collect::<Vec<_>>();
     let mut reports = Vec::with_capacity(raw_reports.len());
-    for (index, pass) in raw_reports.iter().enumerate() {
-        let report =
-            parse_validation(&request_ids, pass.text.as_str(), index, config.agent).await?;
+    for pass in &raw_reports {
+        let report = parse_validation(&request_ids, pass, config.ctx, config.agent).await?;
         config.ctx.ensure_unchanged()?;
         reports.push(report);
     }
@@ -188,20 +200,21 @@ async fn validator_reports(
 
 async fn parse_validation(
     request_ids: &[&str],
-    raw: &str,
-    index: usize,
+    pass: &PassResult,
+    ctx: &GitContext,
     agent: &AgentConfig,
 ) -> Result<ValidationReport> {
-    parse_with_repair(
+    recovery::parse_with_repair(
         "validation",
-        raw,
+        pass,
+        ctx,
         agent,
         |candidate| {
             let report = parse_validation_report(candidate)?;
             validate_verdict_coverage(request_ids, &report)?;
             Ok(report)
         },
-        &format!("validator {}", index + 1),
+        &format!("validator [{}]", pass.pass_number),
     )
     .await
 }
@@ -214,11 +227,13 @@ async fn resolve_triage(
     let triage_json = serde_json::to_string_pretty(triage)?;
     let reports_json = serde_json::to_string_pretty(reports)?;
     let resolution_prompt = prompt::build_resolution(config.ctx, &triage_json, &reports_json);
-    let raw = quorum::run_single(&resolution_prompt, config.agent).await?;
+    let schema = contracts::schema_for("triage");
+    let raw = quorum::run_single_structured(&resolution_prompt, config.agent, &schema).await?;
     config.ctx.ensure_unchanged()?;
-    let mut resolved = parse_with_repair(
+    let mut resolved = recovery::parse_with_repair(
         "triage",
         &raw,
+        config.ctx,
         config.agent,
         parse_triage_report,
         "validation resolution",
@@ -227,35 +242,6 @@ async fn resolve_triage(
     config.ctx.ensure_unchanged()?;
     restrict_resolution(triage, &mut resolved);
     Ok(resolved)
-}
-
-async fn parse_with_repair<T, F>(
-    kind: &str,
-    raw: &str,
-    agent: &AgentConfig,
-    parse: F,
-    label: &str,
-) -> Result<T>
-where
-    F: Fn(&str) -> Result<T>,
-{
-    match parse(raw) {
-        Ok(value) => Ok(value),
-        Err(first_error) => {
-            eprintln!(
-                "  {} {label} returned malformed {kind} JSON; repairing once...",
-                colors::warn("!")
-            );
-            let repair_prompt =
-                prompt::build_repair(kind, raw, &format!("{first_error:#}"), schema_for(kind));
-            let repaired = quorum::run_single(&repair_prompt, agent).await?;
-            parse(&repaired).with_context(|| {
-                format!(
-                    "{label} returned invalid {kind} JSON and the repair attempt also failed; original error: {first_error:#}"
-                )
-            })
-        }
-    }
 }
 
 fn validate_verdict_coverage(ids: &[&str], report: &ValidationReport) -> Result<()> {

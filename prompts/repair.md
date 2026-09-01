@@ -14,3 +14,6 @@ field names, severity spelling, or JSON syntax. Do not invent a finding, remove 
 finding, or turn an unclear response into an empty clean review.
 
 Return one complete JSON document and no surrounding prose.
+Your final response must contain the document itself. Running a validator such
+as jq, writing the document to a file, or saying that it passed does not return
+the document to Caboose. Do not write or edit any file.

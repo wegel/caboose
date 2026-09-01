@@ -1,16 +1,22 @@
 //! Agent-agnostic code review CLI with quorum consensus.
 
+mod agent;
+mod agent_trace;
 mod colors;
 mod config;
 mod consolidate;
 mod context;
+mod contracts;
 mod external;
+mod failure;
+mod json_extract;
 mod ledger;
 mod models;
 mod output;
 mod pipeline;
 mod prompt;
 mod quorum;
+mod recovery;
 mod stream;
 
 use std::path::PathBuf;

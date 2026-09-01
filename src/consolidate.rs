@@ -2,7 +2,9 @@
 
 use anyhow::{Context, Result, bail};
 use serde::de::DeserializeOwned;
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize};
+
+use crate::json_extract;
 
 // --- Public types ---
 
@@ -58,13 +60,30 @@ pub struct TriageReport {
     pub rejected: Vec<RejectedFinding>,
 }
 
-#[derive(Debug, Deserialize, Serialize, Clone, PartialEq, Eq)]
+#[derive(Debug, Serialize, Clone, PartialEq, Eq)]
 #[serde(rename_all = "lowercase")]
 /// A validator's answer about one disputed finding.
 pub enum Verdict {
     Confirmed,
     Rejected,
     Uncertain,
+}
+
+impl<'de> Deserialize<'de> for Verdict {
+    fn deserialize<D>(deserializer: D) -> std::result::Result<Self, D::Error>
+    where
+        D: Deserializer<'de>,
+    {
+        let value = String::deserialize(deserializer)?;
+        match value.to_ascii_lowercase().as_str() {
+            "confirmed" => Ok(Self::Confirmed),
+            "rejected" => Ok(Self::Rejected),
+            "uncertain" => Ok(Self::Uncertain),
+            _ => Err(serde::de::Error::custom(format!(
+                "unknown validation verdict {value:?}"
+            ))),
+        }
+    }
 }
 
 #[derive(Debug, Deserialize, Serialize, Clone)]
@@ -280,21 +299,7 @@ fn same_finding(left: &ReviewFinding, right: &ReviewFinding) -> bool {
 }
 
 fn parse_json<T: DeserializeOwned>(raw: &str) -> Result<T> {
-    let candidate = strip_outer_fence(raw);
-    serde_json::from_str(candidate.trim()).context("output was not one complete JSON document")
-}
-
-fn strip_outer_fence(raw: &str) -> &str {
-    const FENCE: &str = "\x60\x60\x60";
-    let trimmed = raw.trim();
-    let Some(rest) = trimmed.strip_prefix(FENCE) else {
-        return trimmed;
-    };
-    let Some(body_start) = rest.find('\n') else {
-        return trimmed;
-    };
-    let body = &rest[body_start + 1..];
-    body.strip_suffix(FENCE).map(str::trim).unwrap_or(trimmed)
+    json_extract::parse(raw).context("could not recover a JSON document from agent output")
 }
 
 fn validate_finding(finding: &mut ReviewFinding) -> Result<()> {

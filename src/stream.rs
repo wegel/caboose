@@ -38,10 +38,10 @@ impl ProgressState {
     pub fn handle_event(&mut self, event: &Value) {
         let event_type = event.get("type").and_then(Value::as_str).unwrap_or("");
 
-        if event_type == "stream_event" {
-            if let Some(inner) = event.get("event") {
-                self.handle_inner(inner);
-            }
+        if event_type == "stream_event"
+            && let Some(inner) = event.get("event")
+        {
+            self.handle_inner(inner);
         }
 
         if event_type == "result" && self.quorum {
@@ -64,36 +64,6 @@ pub fn collect_result_meta(event: &Value, turns: &mut Option<u64>, cost: &mut Op
             .get("cost_usd")
             .or_else(|| event.get("total_cost_usd"))
             .and_then(Value::as_f64);
-    }
-}
-
-/// Accumulate assistant text output across stream events.
-pub fn collect_text(event: &Value, buf: &mut String) {
-    let event_type = event.get("type").and_then(Value::as_str).unwrap_or("");
-
-    if event_type == "stream_event" {
-        if let Some(inner) = event.get("event") {
-            collect_text(inner, buf);
-        }
-        return;
-    }
-
-    if event_type == "content_block_delta" {
-        if let Some(delta) = event.get("delta") {
-            if delta.get("type").and_then(Value::as_str) == Some("text_delta") {
-                if let Some(text) = delta.get("text").and_then(Value::as_str) {
-                    buf.push_str(text);
-                }
-            }
-        }
-    }
-
-    if event_type == "result" {
-        if let Some(text) = event.get("result").and_then(Value::as_str) {
-            if buf.is_empty() {
-                buf.push_str(text);
-            }
-        }
     }
 }
 
@@ -183,12 +153,11 @@ impl ProgressState {
 
         if delta_type == "thinking_delta" && !self.quorum {
             eprint!("{}", colors::thinking("·"));
-        } else if delta_type == "input_json_delta" {
-            if let Some(fragment) = delta.get("partial_json").and_then(Value::as_str) {
-                if let Some((_, ref mut json)) = self.current_tool {
-                    json.push_str(fragment);
-                }
-            }
+        } else if delta_type == "input_json_delta"
+            && let Some(fragment) = delta.get("partial_json").and_then(Value::as_str)
+            && let Some((_, ref mut json)) = self.current_tool
+        {
+            json.push_str(fragment);
         }
     }
 

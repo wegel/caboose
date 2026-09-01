@@ -73,3 +73,18 @@ fn confirmed_verdict_requires_evidence() {
     }"#;
     assert!(parse_validation_report(input).is_err());
 }
+
+#[test]
+fn accepts_enum_case_changes_from_structured_output() {
+    let input = r#"{
+      "verdicts":[{
+        "id":"F1",
+        "verdict":"Confirmed",
+        "severity":"high",
+        "evidence":[{"file":"src/main.rs","line":10,"detail":"the call unwraps input"}],
+        "reason":"The code can panic."
+      }]
+    }"#;
+    let report = parse_validation_report(input).expect("case-insensitive verdict");
+    assert_eq!(report.verdicts[0].severity, "High");
+}

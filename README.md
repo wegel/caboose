@@ -51,7 +51,7 @@ caboose --model opus --base develop
 1. Finds the exact merge-base commit.
 2. Includes committed, staged, unstaged, deleted, renamed, and untracked files.
 3. Captures a lightweight file manifest without copying or hashing large files.
-4. Runs N read-only reviewer agents in parallel.
+4. Runs N reviewer agents in parallel with read-only instructions and limited tools.
 5. Gives their complete evidence to a curator.
 6. Runs fresh validators for singleton High or Critical findings and conflicting reports.
 7. Repeats targeted checks for up to `max_iterations` rounds.
@@ -107,8 +107,17 @@ Codex CLI currently does not expose a supported turn-limit option, so caboose
 ignores `--max-turns` when `--backend codex` is selected.
 
 `--effort` overrides Claude's reasoning effort. Caboose defaults to `max`.
-Caboose runs Claude in plan mode and Codex in a read-only sandbox so reviewers
-cannot edit the live checkout.
+Caboose runs Claude with plan mode, file-editing tools, and sub-agent tools
+disabled. Claude can use `Read`, `Grep`, `Glob`, and `Bash` to inspect and test
+the code. Caboose aborts if a reviewer changes any file in the review target.
+Codex runs in its read-only sandbox.
+
+Every reviewer, curator, validator, resolver, and repair agent receives a native
+JSON schema. If Caboose still cannot parse a response, it scans earlier assistant
+messages and any captured legacy `Write` payload, then tries two fresh repair
+calls. Caboose saves the malformed output before it starts those calls. On Linux,
+the files normally appear under `~/.local/state/caboose/failures/`; an error also
+prints the exact path.
 
 `--list-models` prints the caboose default model plus the installed backend
 CLI's model help text. Claude currently exposes aliases and an example full
@@ -137,5 +146,5 @@ rejections.
 
 | Backend | CLI invocation | Streaming |
 |---------|---------------|-----------|
-| Claude  | `claude -p --permission-mode plan --effort <level>` | Real-time thinking + tool use |
-| Codex   | `codex exec --sandbox read-only --ephemeral` | stderr passthrough |
+| Claude  | `claude -p --permission-mode dontAsk --tools Read,Grep,Glob,Bash --json-schema <schema>` | Real-time thinking + tool use |
+| Codex   | `codex exec --sandbox read-only --ephemeral --output-schema <file>` | stderr passthrough |
